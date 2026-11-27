@@ -38,24 +38,15 @@ def test_users_see_only_their_own_observers(db, make_user):
     ],
 )
 def test_other_users_observer_is_forbidden(db, make_user, method, path, body):
-    alice, bob = make_user("alice"), make_user("bob")
+    alice, bob, admin = make_user("alice"), make_user("bob"), make_user("boss", "admin")
     obs_id = client.post("/observers", json=HOME, headers=alice).json()["id"]
-    r = client.request(method.upper(), path.format(id=obs_id), json=body, headers=bob)
-    assert r.status_code == 403 and r.json()["code"] == "not_owner"
+    for other in (bob, admin):  # admins too: a location is private to its owner
+        r = client.request(method.upper(), path.format(id=obs_id), json=body, headers=other)
+        assert r.status_code == 403 and r.json()["code"] == "not_owner"
 
 
 def test_missing_observer_is_still_404(db, make_user):
     assert client.get("/observers/999", headers=make_user("alice")).status_code == 404
-
-
-def test_admin_can_manage_any_observer(db, make_user):
-    alice, admin = make_user("alice"), make_user("boss", "admin")
-    obs_id = client.post("/observers", json=HOME, headers=alice).json()["id"]
-    # Not mixed into the admin's own list (that's on the admin user page), but reachable by id.
-    assert obs_id not in [o["id"] for o in client.get("/observers", headers=admin).json()]
-    assert client.get(f"/observers/{obs_id}", headers=admin).status_code == 200
-    assert client.patch(f"/observers/{obs_id}", json={"name": "Alice's home"}, headers=admin).status_code == 200
-    assert client.delete(f"/observers/{obs_id}", headers=admin).status_code == 204
 
 
 def test_observer_names_are_unique_per_owner(db, make_user):
@@ -64,16 +55,6 @@ def test_observer_names_are_unique_per_owner(db, make_user):
     assert client.post("/observers", json=HOME, headers=bob).status_code == 201
     r = client.post("/observers", json={**HOME, "name": "HOME"}, headers=alice)
     assert r.status_code == 409 and r.json()["code"] == "observer_exists"
-
-
-def test_admin_renaming_checks_the_owners_names(db, make_user):
-    alice, admin = make_user("alice"), make_user("boss", "admin")
-    client.post("/observers", json=HOME, headers=alice)
-    other = client.post("/observers", json={**HOME, "name": "Cabin"}, headers=alice).json()["id"]
-    client.post("/observers", json={**HOME, "name": "Admin place"}, headers=admin)
-    # Clashes with Alice's own "Home", not with the admin's names.
-    assert client.patch(f"/observers/{other}", json={"name": "home"}, headers=admin).json()["code"] == "observer_exists"
-    assert client.patch(f"/observers/{other}", json={"name": "Admin place"}, headers=admin).status_code == 200
 
 
 def test_new_observer_is_owned_by_creator(db, make_user):

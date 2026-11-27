@@ -42,12 +42,13 @@ def test_users_list_counts_locations_and_searches(db, make_user):
     assert [u["username"] for u in found] == ["alice"]  # by username or email, ignoring case
 
 
-def test_user_page_shows_their_locations(db, make_user):
+def test_user_page_counts_locations_but_never_shows_them(db, make_user):
     alice = make_user("alice")
     client.post("/observers", json=HOME, headers=alice)
     r = client.get(f"/admin/users/{user_id(db, 'alice')}", headers=SEED_ADMIN)
     assert r.status_code == 200
-    assert r.json()["username"] == "alice" and [o["name"] for o in r.json()["locations"]] == ["Home"]
+    assert r.json()["username"] == "alice" and r.json()["location_count"] == 1
+    assert "locations" not in r.json() and str(HOME["latitude"]) not in r.text  # where users live is private
     assert client.get("/admin/users/999", headers=SEED_ADMIN).status_code == 404
 
 
