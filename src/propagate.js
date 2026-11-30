@@ -1,0 +1,54 @@
+// Orbit math in the browser, for the globe: the same SGP4 model as the API, through satellite.js.
+// Kept apart from orbit.js so satellite.js is only downloaded with the globe.
+import { degreesLat, degreesLong, eciToGeodetic, gstime, jday, json2satrec, propagate, sunPos } from 'satellite.js'
+
+const DEG = 180 / Math.PI
+const wrap = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180 // into -180…180
+
+// A satellite as the API returns it (OMM fields) → satellite.js's SGP4 record.
+export const toSatrec = (sat) => json2satrec(sat)
+
+function geodetic(satrec, date, gmst) {
+  const pv = propagate(satrec, date)
+  const p = pv?.position
+  if (!p || !Number.isFinite(p.x)) return null // decayed, or elements too old for SGP4
+  const g = eciToGeodetic(p, gmst)
+  return { lat: degreesLat(g.latitude), lng: degreesLong(g.longitude), altKm: g.height }
+}
+
+// Where the satellite is at `date`: { lat, lng, altKm }, or null when SGP4 fails.
+export const positionAt = (satrec, date) => geodetic(satrec, date, gstime(date))
+
+// One orbit as a closed ring, steps+1 points. Every point uses the Earth's rotation at `date`, which draws the
+// orbit itself; using each point's own time would draw the ground track, a spiral that doesn't close.
+export function orbitRing(satrec, date, steps = 180) {
+  const periodMs = ((2 * Math.PI) / satrec.no) * 60_000 // satrec.no: mean motion in rad/min
+  const gmst = gstime(date)
+  const ring = []
+  for (let i = 0; i <= steps; i++) {
+    const p = geodetic(satrec, new Date(date.getTime() + (i * periodMs) / steps), gmst)
+    if (p) ring.push(p)
+  }
+  return ring
+}
+
+// The point on Earth with the Sun straight overhead.
+export function subsolarPoint(date) {
+  const { rtasc, decl } = sunPos(jday(date))
+  return { lat: decl * DEG, lng: wrap((rtasc - gstime(date)) * DEG) }
+}
+
+// The day/night line: the circle of points 90° from the subsolar point, steps+1 points (closed).
+export function terminator(date, steps = 180) {
+  const sun = subsolarPoint(date)
+  const lat0 = sun.lat / DEG
+  const line = []
+  for (let i = 0; i <= steps; i++) {
+    const bearing = (2 * Math.PI * i) / steps
+    // Destination 90° away along `bearing` (spherical trigonometry with distance = 90°).
+    const lat = Math.asin(Math.cos(lat0) * Math.cos(bearing))
+    const lng = sun.lng + Math.atan2(Math.sin(bearing) * Math.cos(lat0), -Math.sin(lat0) * Math.sin(lat)) * DEG
+    line.push({ lat: lat * DEG, lng: wrap(lng) })
+  }
+  return line
+}
