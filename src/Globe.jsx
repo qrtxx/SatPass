@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GlobeGL from 'react-globe.gl'
 import { Link } from 'react-router'
-import { api } from './api.js'
+import { api, formatCount } from './api.js'
 import { formatLat, formatLon } from './orbit.js'
 import { orbitRing, positionAt, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
@@ -36,6 +36,7 @@ function GlobeView() {
   const [now, setNow] = useState(() => Date.now())
   const [ringTime, setRingTime] = useState(() => Date.now())
   const [size, setSize] = useState({ width: 0, height: 0 })
+  const all = useAllSatellites()
   const wrapRef = useRef(null)
   const globeRef = useRef(null)
   const requested = useRef(new Set()) // so a fetch still on its way isn't sent twice
@@ -112,10 +113,18 @@ function GlobeView() {
     return d
   })
   const points = observer ? [{ lat: observer.latitude, lng: observer.longitude, name: observer.name }] : []
+  const muted = color('--muted')
   const paths = [...rings.map((points) => ({ points, color: `${accent}99` })), { points: dayNight, color: warn }]
 
   return (
     <>
+      <p className="row">
+        <label className="check-label">
+          <input type="checkbox" checked={all.on} onChange={(e) => all.setOn(e.target.checked)} />
+          Show all satellites
+        </label>
+        {all.on && <span className="muted">{all.status}</span>}
+      </p>
       {selected.size === 0 && (
         <p className="muted">
           Tick satellites on the <Link to="/satellites">Satellites</Link> page to see them here.
@@ -153,10 +162,24 @@ function GlobeView() {
             pathColor="color"
             pathStroke={1.2}
             pathTransitionDuration={0}
+            particlesData={all.particles ? [all.particles] : []}
+            particleLat="lat"
+            particleLng="lng"
+            particleAltitude={(p) => p.altKm / EARTH_KM}
+            particleLabel="name"
+            particlesSize={2}
+            particlesSizeAttenuation={false}
+            particlesColor={() => muted}
+            onParticleClick={(p) => openDetails(p.id)}
           />
         )}
       </div>
       <p className="globe-legend muted">
+        {all.on && (
+          <>
+            <span style={{ color: muted }}>●</span> every other satellite ·{' '}
+          </>
+        )}
         <span style={{ color: accent }}>●</span> ticked satellites and their orbits · <span style={{ color: warn }}>●</span> your location
         and the day/night line
       </p>
@@ -191,4 +214,62 @@ function GlobeView() {
       )}
     </>
   )
+}
+
+// "Show all satellites": downloads every satellite's elements once and propagates them in a Web Worker every 2 s
+// (paused while the tab is hidden). Turning it off, or leaving the page, stops the worker.
+function useAllSatellites() {
+  const [on, setOn] = useState(false)
+  const [elements, setElements] = useState(null)
+  const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState(null) // { ids, names, failed }
+  const [positions, setPositions] = useState(null)
+
+  useEffect(() => {
+    if (!on || elements) return
+    api('/satellites/elements').then(setElements, (e) => setError(e.message))
+  }, [on, elements])
+
+  useEffect(() => {
+    if (!on || !elements) return
+    const worker = new Worker(new URL('./allSatellites.worker.js', import.meta.url), { type: 'module' })
+    let logged = false
+    worker.onmessage = ({ data: msg }) => {
+      if (msg.type === 'loaded') {
+        setLoaded(msg)
+        worker.postMessage({ type: 'tick', time: Date.now() })
+      } else if (msg.type === 'positions') {
+        if (!logged) console.info(`All satellites: ${msg.data.length / 3} propagated in ${Math.round(msg.ms)} ms`)
+        logged = true
+        setPositions(msg.data)
+      }
+    }
+    worker.postMessage({ type: 'load', fields: elements.fields, rows: elements.rows })
+    const tick = setInterval(() => document.visibilityState === 'visible' && worker.postMessage({ type: 'tick', time: Date.now() }), 2000)
+    return () => {
+      clearInterval(tick)
+      worker.terminate()
+      setLoaded(null)
+      setPositions(null)
+    }
+  }, [on, elements])
+
+  const particles = useMemo(() => {
+    if (!loaded || !positions) return null
+    const list = []
+    for (let i = 0; i < loaded.ids.length; i++) {
+      const lat = positions[i * 3]
+      if (Number.isNaN(lat)) continue
+      list.push({ id: loaded.ids[i], name: loaded.names[i], lat, lng: positions[i * 3 + 1], altKm: positions[i * 3 + 2] })
+    }
+    return list
+  }, [loaded, positions])
+
+  let status = 'Loading…'
+  if (error) status = error
+  else if (particles) {
+    const lost = loaded.ids.length - particles.length + loaded.failed
+    status = `${formatCount(particles.length)} satellites${lost ? ` (${formatCount(lost)} can't be located)` : ''}`
+  }
+  return { on, setOn, particles: on ? particles : null, status }
 }

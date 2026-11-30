@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { orbitShape } from './orbit.js'
-import { orbitRing, positionAt, subsolarPoint, terminator, toSatrec } from './propagate.js'
+import { orbitRing, positionAt, propagateAll, rowsToSatrecs, subsolarPoint, terminator, toSatrec } from './propagate.js'
 
 const iss = JSON.parse(readFileSync(new URL('./data/sample-gp.json', import.meta.url))).find((s) => s.NORAD_CAT_ID === 25544)
 const T0 = new Date('2026-11-05T00:00:00Z')
@@ -49,4 +49,27 @@ test('terminator is 90° from the subsolar point', () => {
 test('orbitShape still gives ISS heights', () => {
   const { perigeeKm, apogeeKm } = orbitShape(iss)
   assert.ok(perigeeKm > 380 && perigeeKm < apogeeKm && apogeeKm < 440)
+})
+
+test('rowsToSatrecs turns the API rows into SGP4 records, skipping broken ones', () => {
+  const all = JSON.parse(readFileSync(new URL('./data/sample-gp.json', import.meta.url)))
+  const fields = ['NORAD_CAT_ID', 'OBJECT_NAME', 'EPOCH', 'MEAN_MOTION', 'ECCENTRICITY', 'INCLINATION', 'RA_OF_ASC_NODE', 'ARG_OF_PERICENTER', 'MEAN_ANOMALY', 'BSTAR', 'MEAN_MOTION_DOT', 'MEAN_MOTION_DDOT']
+  const rows = all.map((s) => fields.map((f) => s[f]))
+  rows.push([99999, 'BROKEN', 'not a date', 'x'])
+  const { ids, names, satrecs, failed } = rowsToSatrecs(fields, rows)
+  assert.equal(ids.length, all.length)
+  assert.equal(satrecs.length, all.length)
+  assert.equal(names[ids.indexOf(25544)], 'ISS (ZARYA)')
+  assert.equal(failed, 1)
+})
+
+test('propagateAll matches positionAt and marks failures with NaN', () => {
+  const recs = [toSatrec(iss), toSatrec({ ...iss, ECCENTRICITY: 1.2 })]
+  const out = propagateAll(recs, T0)
+  assert.ok(out instanceof Float32Array && out.length === 6)
+  const p = positionAt(recs[0], T0)
+  near(out[0], p.lat, 1e-3)
+  near(out[1], p.lng, 1e-3)
+  near(out[2], p.altKm, 0.01)
+  assert.ok(Number.isNaN(out[3]) && Number.isNaN(out[4]) && Number.isNaN(out[5]))
 })

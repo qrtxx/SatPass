@@ -52,3 +52,42 @@ export function terminator(date, steps = 180) {
   }
   return line
 }
+
+// The bulk elements from GET /satellites/elements ({ fields, rows }) → SGP4 records. Rows satellite.js can't read
+// are skipped and counted.
+export function rowsToSatrecs(fields, rows) {
+  const ids = []
+  const names = []
+  const satrecs = []
+  let failed = 0
+  for (const row of rows) {
+    const sat = Object.fromEntries(fields.map((f, i) => [f, row[i]]))
+    let satrec = null
+    try {
+      satrec = toSatrec(sat)
+    } catch {
+      // unreadable: counted below
+    }
+    if (!satrec || satrec.error || !Number.isFinite(satrec.no)) {
+      failed++
+      continue
+    }
+    ids.push(sat.NORAD_CAT_ID)
+    names.push(sat.OBJECT_NAME)
+    satrecs.push(satrec)
+  }
+  return { ids, names, satrecs, failed }
+}
+
+// Every satellite's position at `date` in one flat array: lat, lng, altKm for each, in order. NaN where SGP4 fails.
+export function propagateAll(satrecs, date) {
+  const gmst = gstime(date)
+  const out = new Float32Array(satrecs.length * 3)
+  satrecs.forEach((satrec, i) => {
+    const p = geodetic(satrec, date, gmst)
+    out[i * 3] = p ? p.lat : NaN
+    out[i * 3 + 1] = p ? p.lng : NaN
+    out[i * 3 + 2] = p ? p.altKm : NaN
+  })
+  return out
+}
