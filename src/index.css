@@ -262,6 +262,8 @@ label > select {
 }
 .layout {
   display: grid;
+  /* minmax(0, …): without it the column grows to fit a wide table, and the page scrolls sideways instead of the table. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   /* The details panel grows as its data loads; don't let the browser shift the page to keep the table in place. */
   overflow-anchor: none;
@@ -530,4 +532,15 @@ button.danger-solid {
 .theme-button {
   min-width: 40px;
   font-size: 1.05rem;
+}
+
+/* Phones: every control is at least 40 px tall, so it's easy to tap. */
+@media (max-width: 600px) {
+  button,
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  a.button,
+  summary {
+    min-height: 40px;
+  }
 }
