@@ -1,5 +1,24 @@
 :root {
-  color-scheme: light dark;
+  /* Dark by default (used outdoors at night); data-theme="light" is set by the toggle, see theme.js and index.html. */
+  color-scheme: dark;
+  --bg: #0e1117;
+  --surface: #161b24;
+  --text: #e6e9ef;
+  --muted: #98a2b4;
+  --border: #2a313e;
+  --accent: #7d9bff;
+  --accent-text: #0e1117;
+  --accent-soft: #1c2747;
+  --danger: #ff7b72;
+  --warn: #e3b341;
+  --warn-soft: #2d2410;
+  --radius: 10px;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  line-height: 1.45;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
   --bg: #f4f6f9;
   --surface: #ffffff;
   --text: #171a21;
@@ -11,25 +30,6 @@
   --danger: #c4352f;
   --warn: #8a5d00;
   --warn-soft: #fff4da;
-  --radius: 10px;
-  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-family: system-ui, 'Segoe UI', sans-serif;
-  line-height: 1.45;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1117;
-    --surface: #161b24;
-    --text: #e6e9ef;
-    --muted: #98a2b4;
-    --border: #2a313e;
-    --accent: #7d9bff;
-    --accent-text: #0e1117;
-    --accent-soft: #1c2747;
-    --danger: #ff7b72;
-    --warn: #e3b341;
-    --warn-soft: #2d2410;
-  }
 }
 
 * {
@@ -154,6 +154,9 @@ label > select {
   font-size: 1.5rem;
 }
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--text);
@@ -523,4 +526,8 @@ button.danger-solid {
   background: var(--danger);
   border-color: var(--danger);
   color: #fff;
+}
+.theme-button {
+  min-width: 40px;
+  font-size: 1.05rem;
 }

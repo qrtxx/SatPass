@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import Logo from './Logo.jsx'
+import { getTheme, setTheme } from './theme.js'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from './useAuth.js'
 import SatelliteDetails from './SatelliteDetails.jsx'
@@ -19,6 +21,12 @@ export default function Layout() {
   const location = useLocation()
   const { detailsId, closeDetails } = useDetails()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [theme, setThemeState] = useState(getTheme)
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    setThemeState(next)
+  }
   // Keep an open details panel open when moving between pages.
   const keepDetails = (to) => (detailsId ? `${to}${to.includes('?') ? '&' : '?'}sat=${detailsId}` : to)
 
@@ -27,7 +35,7 @@ export default function Layout() {
       <header className="topbar">
         <h1>
           <Link to="/" className="brand">
-            SatPass
+            <Logo /> SatPass
           </Link>
         </h1>
         <button className="menu-button" aria-expanded={menuOpen} aria-controls="main-nav" onClick={() => setMenuOpen((o) => !o)}>
@@ -47,6 +55,14 @@ export default function Layout() {
           ))}
         </nav>
         <div className="topbar-right">
+          <button
+            className="theme-button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {theme === 'dark' ? '☾' : '☀'}
+          </button>
           {user && (
             <label className="location">
               Location
