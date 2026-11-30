@@ -8,6 +8,7 @@ from app.errors import Conflict, NotFound, Unauthorized
 from app.models import UserModel
 from app.schemas import LoginRequest, Password, Token, UserCreate
 from app.security import ACCESS_TOKEN_MINUTES, create_access_token, hash_password, verify_password
+from app.services import admin
 
 # Checked when the user doesn't exist, so a wrong username takes as long as a wrong password.
 _DUMMY_HASH = hash_password("timing-equalizer")
@@ -46,6 +47,30 @@ def login(db: Session, data: LoginRequest) -> Token:
         # One message for both cases, so nobody can find out which usernames exist.
         raise Unauthorized("invalid_credentials", "Wrong username/email or password")
     return Token(access_token=create_access_token(user.id), expires_in=ACCESS_TOKEN_MINUTES * 60)
+
+
+# --- Your own account. Each change re-checks your password (403 wrong_password, not 401: a typo mustn't log you out).
+
+
+def change_email(db: Session, user: UserModel, email: str, password: str) -> UserModel:
+    admin.confirm_password(user, password)
+    # Taken by anyone else, deleted accounts included; your own address in other capitals is fine.
+    if db.scalar(select(UserModel.id).where(_same(UserModel.email, email), UserModel.id != user.id)):
+        raise Conflict("email_taken", "An account with this email already exists")
+    user.email = email
+    db.commit()
+    return user
+
+
+def change_password(db: Session, user: UserModel, current: str, new: str) -> None:
+    admin.confirm_password(user, current)
+    user.password_hash = hash_password(new)
+    db.commit()
+
+
+def delete_own_account(db: Session, user: UserModel, password: str) -> None:
+    admin.confirm_password(user, password)
+    admin.delete_user(db, user.id)  # the same soft delete and last-admin rule as on the admin page
 
 
 def set_password(db: Session, username: str, password: str) -> None:

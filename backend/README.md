@@ -88,13 +88,17 @@ tests/                  pytest: orbit math, every endpoint, database constraints
   - Registration can't choose a role.
 - **Log in:** `POST /auth/login` `{"login": "<username or email>", "password"}` → `{"access_token", "token_type": "bearer", "expires_in"}`. Wrong username or password: 401 `invalid_credentials`, with the same answer for both.
 - **Send the token** as `Authorization: Bearer <access_token>`. `GET /auth/me` returns the logged-in user.
+- **Your own account** (each one re-checks your password; a wrong one is 403 `wrong_password`, not 401, so you stay logged in):
+  - `PATCH /auth/me/email` `{"email", "password"}` → the updated user. Another account's email → 409 `email_taken`.
+  - `PUT /auth/me/password` `{"current_password", "new_password"}` → 204. The new one follows the usual 8–128 rule. Tokens you already have keep working until they expire.
+  - `POST /auth/me/delete` `{"password"}` → 204. A soft delete, like the admin's (see Admin): you're logged out and an admin can restore the account. The only admin gets 409 `last_admin`.
 - **Passwords** are stored as Argon2id hashes. Tokens are JWTs (HS256) that expire after `JWT_EXPIRE_MINUTES`. The user and their role are read from the database on every request.
 - **The first admin** comes from migration 0004, with no usable password. Set one with `python -m app.cli set-password admin`.
 
 | Endpoint | Anonymous | User | Admin |
 |---|---|---|---|
 | `POST /auth/register`, `POST /auth/login` | ✅ | ✅ | ✅ |
-| `GET /auth/me` | 401 | ✅ | ✅ |
+| `GET /auth/me`, `PATCH /auth/me/email`, `PUT /auth/me/password`, `POST /auth/me/delete` | 401 | ✅ | ✅ |
 | `GET /satellites`, `/satellites/{id}`, `/satellites/{id}/position` | ✅ | ✅ | ✅ |
 | `POST /satellites`, `PATCH`/`DELETE /satellites/{id}`, `POST /satellites/import` | 401 | 403 `admin_only` | ✅ |
 | `GET /observers` | 401 | own only | own only (other users' are on `/admin/users/{id}`) |
@@ -205,5 +209,8 @@ Reset to the seed data first (`alembic downgrade base`, then `alembic upgrade he
 | 42 | As admin, the only admin: `PATCH /admin/users/1` `{"role": "user", "password": "<your password>"}` | 409 `last_admin`; with a wrong password: 403 `wrong_password` |
 | 43 | As admin: `DELETE /admin/users/{alice's id}`, then log in as alice | 204; login 401. `GET /admin/users?include_deleted=true` shows her with `deleted_at` |
 | 44 | As admin: `POST /admin/users/{alice's id}/restore`, then log in as alice | 200 with `deleted_at` null; login 200 |
+| 45 | As alice: `PATCH /auth/me/email` `{"email": "alice2@example.com", "password": "password123"}`; again with a wrong password | 200 with the new email; 403 `wrong_password` |
+| 46 | As alice: `PUT /auth/me/password` `{"current_password": "password123", "new_password": "password456"}`, then log in with each | 204; old password 401, new one 200 |
+| 47 | As alice: `POST /auth/me/delete` `{"password": "password456"}`, then `GET /auth/me` with the same token | 204; 401 `invalid_token` |
 
 The first ISS pass in row 15 rises at 15:59:26 UTC in the SW and peaks at 61.5°. This matches satellite.js on the same data.
