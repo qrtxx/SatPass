@@ -637,3 +637,39 @@ button.danger-solid {
   padding: 0;
   border: 0;
 }
+/* The all-satellites dot under the cursor: bigger and brighter, with its name. Positioned by the page over the
+   globe's canvas (its centre on the dot). */
+.globe-wrap {
+  position: relative;
+}
+.globe-hover {
+  position: absolute;
+  z-index: 1;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+.globe-hover-dot {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 8px 2px var(--accent);
+}
+.globe-hover .globe-sat-name {
+  left: 9px;
+  top: -9px;
+}
+.sun-time label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sun-time input[type='range'] {
+  width: min(220px, 50vw);
+}

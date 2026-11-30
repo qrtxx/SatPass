@@ -73,3 +73,4 @@ test('propagateAll matches positionAt and marks failures with NaN', () => {
   near(out[2], p.altKm, 0.01)
   assert.ok(Number.isNaN(out[3]) && Number.isNaN(out[4]) && Number.isNaN(out[5]))
 })
+

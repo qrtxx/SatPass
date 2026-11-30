@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GlobeGL from 'react-globe.gl'
+import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
 import { behindGlobe, nearestIndex } from './globePick.js'
 import { formatLat, formatLon } from './orbit.js'
-import { orbitRing, positionAt, terminator, toSatrec } from './propagate.js'
+import { orbitRing, positionAt, subsolarPoint, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
 import { useDetails } from './useDetails.js'
 import WatchButton from './WatchButton.jsx'
@@ -38,11 +39,57 @@ const altitudeOf = (d) => d.altKm / EARTH_KM
 const showWhenFacing = (el, visible) => (el.style.visibility = visible ? 'visible' : 'hidden')
 const NO_PARTICLES = []
 
+// The Earth's surface, drawn by our own material so it can show day and night together:
+//   mode 0 "Real time": the daytime map where the Sun is up, the city-lights night map where it's down, blended
+//                       across a soft twilight band;
+//   mode 1 "All day" / 2 "All night": one map everywhere, with the night half darkened when `shade` is on.
+// Computed per pixel on the graphics card from the direction of the Sun (world coordinates, like getCoords()).
+const MODES = { realtime: 0, day: 1, night: 2 }
+function makeEarthMaterial() {
+  const loader = new THREE.TextureLoader()
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      dayMap: { value: loader.load('/textures/earth-day.jpg') },
+      nightMap: { value: loader.load('/textures/earth-night.jpg') },
+      sun: { value: new THREE.Vector3(1, 0, 0) },
+      mode: { value: 0 },
+      shade: { value: 1 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      void main() {
+        vUv = uv;
+        vNormal = normalize((modelMatrix * vec4(position, 0.0)).xyz); // world space: the globe mesh is rotated
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D dayMap;
+      uniform sampler2D nightMap;
+      uniform vec3 sun;
+      uniform int mode;
+      uniform float shade;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      void main() {
+        float facing = dot(normalize(vNormal), sun);   // 1 under the Sun, -1 opposite, 0 on the day/night line
+        float daylight = smoothstep(-0.08, 0.08, facing);
+        vec3 day = texture2D(dayMap, vUv).rgb;
+        vec3 night = texture2D(nightMap, vUv).rgb;
+        vec3 color;
+        if (mode == 0) color = mix(night, day, daylight);
+        else color = (mode == 1 ? day : night) * mix(1.0 - 0.55 * shade, 1.0, daylight);
+        gl_FragColor = vec4(color, 1.0);
+      }`,
+  })
+}
+
 function readMap() {
   try {
-    return localStorage.getItem('satpass.globeMap') === 'day' ? 'day' : 'night'
+    const saved = localStorage.getItem('satpass.globeMap')
+    return saved in MODES ? saved : 'realtime'
   } catch {
-    return 'night'
+    return 'realtime'
   }
 }
 
@@ -62,6 +109,8 @@ function GlobeView() {
   const wrapRef = useRef(null)
   const globeRef = useRef(null)
   const pressedAt = useRef(null) // where the pointer went down, to tell a click from a drag of the globe
+  const pointer = useRef(null) // the cursor's last position over the globe, for the hover highlight
+  const [hovered, setHovered] = useState(null) // { id, name, x, y }: the dot under the cursor, highlighted
   const requested = useRef(new Set()) // so a fetch still on its way isn't sent twice
   // The globe's HTML layer matches markers by object and recreates them all when its element function changes, so
   // both stay the same from tick to tick: one object per satellite, moved in place, and one stable function.
@@ -147,8 +196,24 @@ function GlobeView() {
     () => shown.map((r) => orbitRing(r.satrec, new Date(ringTime))).filter((ring) => ring.length > 1),
     [shownKey, ringTime], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  // Just above the surface (0.001 of Earth's radius), so the line isn't hidden inside the globe.
-  const dayNight = useMemo(() => terminator(new Date(ringTime)).map((p) => ({ ...p, altKm: EARTH_KM / 1000 })), [ringTime])
+  // The Sun's time: now, moved by the Day and Time sliders (the satellites always stay at the real time: their
+  // orbit data can't be pushed months forward).
+  const [dayOffset, setDayOffset] = useState(0)
+  const [hourOffset, setHourOffset] = useState(0)
+  const sunTime = useMemo(() => new Date(ringTime + dayOffset * 86_400_000 + hourOffset * 3_600_000), [ringTime, dayOffset, hourOffset])
+  const dayNight = useMemo(() => terminator(sunTime).map((p) => ({ ...p, altKm: (3 * EARTH_KM) / 1000 })), [sunTime])
+
+  const [earth] = useState(makeEarthMaterial)
+  useEffect(() => () => (earth.dispose(), earth.uniforms.dayMap.value.dispose(), earth.uniforms.nightMap.value.dispose()), [earth])
+  useEffect(() => {
+    const globe = globeRef.current
+    if (!globe || !size.width) return
+    const sun = subsolarPoint(sunTime)
+    const { x, y, z } = globe.getCoords(sun.lat, sun.lng, 0)
+    earth.uniforms.sun.value.set(x, y, z).normalize()
+    earth.uniforms.mode.value = MODES[map]
+    earth.uniforms.shade.value = showLine ? 1 : 0
+  }, [earth, sunTime, map, showLine, size.width])
 
   const accent = color('--accent')
   const warn = color('--warn')
@@ -171,12 +236,11 @@ function GlobeView() {
   const particlesColor = useCallback(() => muted, [muted])
   const particlesData = useMemo(() => (all.particles ? [all.particles] : NO_PARTICLES), [all.particles])
 
-  // Clicking near one of the all-satellites dots opens it: they're a few pixels wide, so the nearest one within
-  // 16 px (24 px on touch screens) wins, skipping dots behind the Earth. A drag that rotates the globe isn't a click.
-  function pickDot(event) {
-    const start = pressedAt.current
-    if (!all.particles || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
+  // The all-satellites dots are a few pixels wide, so the one nearest the cursor within 16 px (24 px on touch
+  // screens) counts as pointed at, skipping dots behind the Earth: it's highlighted on hover and opened on click.
+  function dotAt(clientX, clientY) {
     const globe = globeRef.current
+    if (!all.particles || !globe) return null
     const box = wrapRef.current.getBoundingClientRect()
     const cam = globe.camera().position
     const radius = globe.getGlobeRadius()
@@ -186,9 +250,29 @@ function GlobeView() {
       return globe.getScreenCoords(p.lat, p.lng, alt)
     })
     const coarse = window.matchMedia('(pointer: coarse)').matches
-    const i = nearestIndex(screen, event.clientX - box.left, event.clientY - box.top, coarse ? 24 : 16)
-    if (i >= 0) openDetails(all.particles[i].id)
+    const i = nearestIndex(screen, clientX - box.left, clientY - box.top, coarse ? 24 : 16)
+    return i < 0 ? null : { id: all.particles[i].id, name: all.particles[i].name, x: screen[i].x, y: screen[i].y }
   }
+
+  function pickDot(event) {
+    const start = pressedAt.current
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return // a drag, not a click
+    const dot = dotAt(event.clientX, event.clientY)
+    if (dot) openDetails(dot.id)
+  }
+
+  // Hover: at most once per animation frame, and again when the dots move (every 2 s) under a still cursor.
+  const frame = useRef(0)
+  function hover(event) {
+    pointer.current = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null
+    if (!frame.current) frame.current = requestAnimationFrame(updateHover)
+  }
+  function updateHover() {
+    frame.current = 0
+    setHovered(pointer.current && dotAt(pointer.current.x, pointer.current.y))
+  }
+  useEffect(updateHover, [all.particles]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
   return (
     <>
@@ -210,15 +294,37 @@ function GlobeView() {
         </label>
         <label className="check-label">
           <input type="checkbox" checked={showLine} onChange={(e) => setShowLine(e.target.checked)} />
-          Day/night line
+          Day and night
         </label>
         <span className="segmented" role="group" aria-label="Globe map">
-          <button type="button" aria-pressed={map === 'day'} onClick={() => chooseMap('day')}>
-            ☀ Day map
-          </button>
-          <button type="button" aria-pressed={map === 'night'} onClick={() => chooseMap('night')}>
-            ☾ Night map
-          </button>
+          {[
+            ['realtime', 'Real time'],
+            ['day', '☀ All day'],
+            ['night', '☾ All night'],
+          ].map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={map === value} onClick={() => chooseMap(value)}>
+              {label}
+            </button>
+          ))}
+        </span>
+      </fieldset>
+      <fieldset className="globe-controls sun-time">
+        <legend className="sr-only">Move the Sun in time</legend>
+        <label>
+          Day: <b>{sunTime.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</b>
+          <input type="range" min={-182} max={182} step={1} value={dayOffset} onChange={(e) => setDayOffset(Number(e.target.value))} />
+        </label>
+        <label>
+          Time: <b>{sunTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
+          <input type="range" min={-12} max={12} step={0.25} value={hourOffset} onChange={(e) => setHourOffset(Number(e.target.value))} />
+        </label>
+        <button type="button" onClick={() => (setDayOffset(0), setHourOffset(0))} disabled={!dayOffset && !hourOffset}>
+          Now
+        </button>
+        <span className="muted small">
+          {dayOffset || hourOffset
+            ? 'Day and night shown for this moment; satellites stay at the real time.'
+            : 'Day and night as they are now.'}
         </span>
       </fieldset>
       {all.on && <p className="muted small">{all.status}</p>}
@@ -233,7 +339,17 @@ function GlobeView() {
         ref={wrapRef}
         onPointerDown={(e) => (pressedAt.current = { x: e.clientX, y: e.clientY })}
         onClick={pickDot}
+        onPointerMove={hover}
+        onPointerLeave={() => ((pointer.current = null), setHovered(null))}
+        style={hovered ? { cursor: 'pointer' } : undefined}
       >
+        {hovered && (
+          // Drawn over the globe, not as a globe layer: changing a 17,000-point layer on every mouse move is slow.
+          <span className="globe-hover" style={{ left: hovered.x, top: hovered.y }} aria-hidden="true">
+            <span className="globe-hover-dot" />
+            <span className="globe-sat-name">{hovered.name}</span>
+          </span>
+        )}
         {size.width > 0 && (
           <GlobeGL
             ref={globeRef}
@@ -241,7 +357,7 @@ function GlobeView() {
             height={size.height}
             backgroundColor="rgba(0,0,0,0)"
             animateIn={false} // no grow-in animation: the globe simply appears (also kind to reduced-motion users)
-            globeImageUrl={map === 'day' ? '/textures/earth-day.jpg' : '/textures/earth-night.jpg'}
+            globeMaterial={earth}
             pointsData={points}
             pointLat="lat"
             pointLng="lng"
@@ -292,7 +408,8 @@ function GlobeView() {
         {showLine && (
           <>
             {' · '}
-            <span style={{ color: warn }}>━</span> day/night line: the edge between the half of Earth in daylight and the half in night
+            <span style={{ color: warn }}>━</span> day/night line; the darker half of the globe is in night (in Real time, the half with
+            city lights)
           </>
         )}
       </p>
