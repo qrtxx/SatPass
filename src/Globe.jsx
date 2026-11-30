@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import GlobeGL from 'react-globe.gl'
+import { Link } from 'react-router'
+import { api } from './api.js'
+import { formatLat, formatLon } from './orbit.js'
+import { orbitRing, positionAt, terminator, toSatrec } from './propagate.js'
+import { useAppState } from './useAppState.js'
+import { useDetails } from './useDetails.js'
+
+// The 3D globe, loaded only when the Globe page opens (it brings three.js, about 1 MB).
+const EARTH_KM = 6371 // the globe's radius is 1; altitudes are given as a fraction of it
+
+function hasWebGL() {
+  const canvas = document.createElement('canvas')
+  return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'))
+}
+
+export default function Globe() {
+  const [webgl] = useState(hasWebGL)
+  if (!webgl)
+    return (
+      <p>
+        Your browser can't draw the 3D globe (WebGL is off or not supported). The <Link to="/satellites">Satellites</Link> page and
+        the satellite details show the same positions as text.
+      </p>
+    )
+  return <GlobeView />
+}
+
+const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+function GlobeView() {
+  const { selected, observer } = useAppState()
+  const { openDetails } = useDetails()
+  const [records, setRecords] = useState(() => new Map()) // NORAD ID → { sat, satrec }, fetched once each
+  const [now, setNow] = useState(() => Date.now())
+  const [ringTime, setRingTime] = useState(() => Date.now())
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const wrapRef = useRef(null)
+  const globeRef = useRef(null)
+  const requested = useRef(new Set()) // so a fetch still on its way isn't sent twice
+  // The globe's HTML layer matches markers by object and recreates them all when its element function changes, so
+  // both stay the same from tick to tick: one object per satellite, moved in place, and one stable function.
+  // (Recreated markers would flicker, and a click spanning a recreation would get lost.)
+  const [markerData] = useState(() => new Map())
+  const open = useRef(openDetails)
+  useEffect(() => {
+    open.current = openDetails
+  }, [openDetails])
+  const satelliteMarker = useCallback((d) => {
+    const el = document.createElement('div')
+    el.className = 'globe-sat'
+    el.setAttribute('aria-hidden', 'true') // the table under the globe lists the same satellites and links
+    el.innerHTML = '<span class="globe-sat-dot"></span><span></span>'
+    el.lastChild.textContent = d.name
+    el.addEventListener('click', () => open.current(d.id))
+    return el
+  }, [])
+
+  // Orbit data for newly ticked satellites.
+  useEffect(() => {
+    for (const id of selected) {
+      if (requested.current.has(id)) continue
+      requested.current.add(id)
+      api(`/satellites/${id}`).then(
+        (sat) => setRecords((prev) => new Map(prev).set(id, { sat, satrec: toSatrec(sat) })),
+        () => {}, // a deleted satellite: it just isn't drawn
+      )
+    }
+  }, [selected])
+
+  // Positions every second, rings and the day/night line every minute; paused while the tab is hidden.
+  useEffect(() => {
+    const tick = setInterval(() => document.visibilityState === 'visible' && setNow(Date.now()), 1000)
+    const ring = setInterval(() => document.visibilityState === 'visible' && setRingTime(Date.now()), 60_000)
+    return () => (clearInterval(tick), clearInterval(ring))
+  }, [])
+
+  useEffect(() => {
+    const observerBox = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
+    observerBox.observe(wrapRef.current)
+    return () => observerBox.disconnect()
+  }, [])
+
+  // Start over the chosen location, without an animated flight.
+  useEffect(() => {
+    // Further back in a tall, narrow frame (a phone), so the whole globe fits across.
+    const altitude = Math.max(2.5, (1.9 * size.height) / (size.width || 1))
+    if (size.width) globeRef.current?.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, 0)
+  }, [observer, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = [...selected].map((id) => records.get(id)).filter(Boolean)
+  const positions = shown.map((r) => ({ id: r.sat.NORAD_CAT_ID, name: r.sat.OBJECT_NAME, pos: positionAt(r.satrec, new Date(now)) }))
+  const located = positions.filter((p) => p.pos)
+  const lost = positions.length - located.length
+
+  const shownKey = shown.map((r) => r.sat.NORAD_CAT_ID).join(',')
+  const rings = useMemo(
+    () => shown.map((r) => orbitRing(r.satrec, new Date(ringTime))).filter((ring) => ring.length > 1),
+    [shownKey, ringTime], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // Just above the surface (0.001 of Earth's radius), so the line isn't hidden inside the globe.
+  const dayNight = useMemo(() => terminator(new Date(ringTime)).map((p) => ({ ...p, altKm: EARTH_KM / 1000 })), [ringTime])
+
+  const accent = color('--accent')
+  const warn = color('--warn')
+  // Satellites are HTML markers (a dot and the name) at their real height: they always face you and hide behind
+  // the globe. (The points layer would draw a column from the ground up.)
+  const satellites = located.map((p) => {
+    const d = markerData.get(p.id) ?? { id: p.id, name: p.name }
+    markerData.set(p.id, Object.assign(d, p.pos))
+    return d
+  })
+  const points = observer ? [{ lat: observer.latitude, lng: observer.longitude, name: observer.name }] : []
+  const paths = [...rings.map((points) => ({ points, color: `${accent}99` })), { points: dayNight, color: warn }]
+
+  return (
+    <>
+      {selected.size === 0 && (
+        <p className="muted">
+          Tick satellites on the <Link to="/satellites">Satellites</Link> page to see them here.
+        </p>
+      )}
+      {lost > 0 && <p className="warning">{lost} can't be located (orbit data too old, or the satellite has decayed).</p>}
+      <div className="globe-wrap" ref={wrapRef}>
+        {size.width > 0 && (
+          <GlobeGL
+            ref={globeRef}
+            width={size.width}
+            height={size.height}
+            backgroundColor="rgba(0,0,0,0)"
+            animateIn={false} // no grow-in animation: the globe simply appears (also kind to reduced-motion users)
+            globeImageUrl="/textures/earth-night.jpg"
+            pointsData={points}
+            pointLat="lat"
+            pointLng="lng"
+            pointAltitude={0.005}
+            pointRadius={0.5}
+            pointColor={() => warn}
+            pointLabel="name"
+            htmlElementsData={satellites}
+            htmlLat="lat"
+            htmlLng="lng"
+            htmlAltitude={(d) => d.altKm / EARTH_KM}
+            htmlElement={satelliteMarker}
+            htmlElementVisibilityModifier={(el, visible) => (el.style.visibility = visible ? 'visible' : 'hidden')}
+            htmlTransitionDuration={0}
+            pathsData={paths}
+            pathPoints="points"
+            pathPointLat="lat"
+            pathPointLng="lng"
+            pathPointAlt={(pt) => pt.altKm / EARTH_KM}
+            pathColor="color"
+            pathStroke={1.2}
+            pathTransitionDuration={0}
+          />
+        )}
+      </div>
+      <p className="globe-legend muted">
+        <span style={{ color: accent }}>●</span> ticked satellites and their orbits · <span style={{ color: warn }}>●</span> your location
+        and the day/night line
+      </p>
+      {located.length > 0 && (
+        <div className="scroll">
+          <table>
+            <caption className="sr-only">Where the ticked satellites are now</caption>
+            <thead>
+              <tr>
+                <th>Satellite</th>
+                <th>Latitude</th>
+                <th>Longitude</th>
+                <th>Altitude</th>
+              </tr>
+            </thead>
+            <tbody>
+              {located.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <button className="link" onClick={() => openDetails(p.id)}>
+                      {p.name}
+                    </button>
+                  </td>
+                  <td className="mono">{formatLat(p.pos.lat)}</td>
+                  <td className="mono">{formatLon(p.pos.lng)}</td>
+                  <td className="mono">{Math.round(p.pos.altKm)} km</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}

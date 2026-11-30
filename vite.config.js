@@ -9,4 +9,6 @@ export default defineConfig({
   plugins: [react()],
   server: { proxy },
   preview: { proxy }, // `npm run preview` serves the production build the same way
+  // satellite.js ships a WebAssembly build whose worker uses top-level await, which needs ES-module workers.
+  worker: { format: 'es' },
 })

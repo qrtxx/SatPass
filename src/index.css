@@ -553,3 +553,42 @@ button.danger-solid {
 .visible-yes {
   white-space: nowrap;
 }
+.globe-wrap {
+  height: min(75vh, 720px, 110vw); /* not taller than wide on phones, so the globe isn't cropped */
+  margin: 8px 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.globe-legend {
+  font-size: 0.9rem;
+}
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A satellite on the globe: a glowing dot and its name. */
+.globe-sat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.8rem;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.globe-sat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
