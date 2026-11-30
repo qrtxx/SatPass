@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { api, daysSince, formatDuration, formatPassTime, formatTime, MAX_SELECTED } from './api.js'
 import { formatLat, formatLon, orbitShape } from './orbit.js'
 import { useAuth } from './useAuth.js'
+import WatchButton from './WatchButton.jsx'
 
 const REFRESH_MS = 5000
 
-export default function SatelliteDetails({ noradId, observer, selected, onToggle, onClose, onChange, onDeleted }) {
+export default function SatelliteDetails({ noradId, observer, selected, onToggle, onClose, onDeleted }) {
   const [sat, setSat] = useState(null)
   const [error, setError] = useState('')
   const [position, setPosition] = useState(null)
@@ -63,7 +64,6 @@ export default function SatelliteDetails({ noradId, observer, selected, onToggle
     }
   }, [noradId, observerId])
 
-  const watched = observer?.watchlist.includes(noradId)
   const isSelected = selected.has(noradId)
 
   async function run(action) {
@@ -74,14 +74,6 @@ export default function SatelliteDetails({ noradId, observer, selected, onToggle
       setActionError(e.message)
     }
   }
-
-  const toggleWatch = () =>
-    run(async () => {
-      const url = `/observers/${observerId}/watchlist`
-      if (watched) await api(`${url}/${noradId}`, { method: 'DELETE' })
-      else await api(url, { method: 'POST', body: { norad_id: noradId } })
-      await onChange()
-    })
 
   const remove = () =>
     confirm(`Delete ${sat.OBJECT_NAME}? It is also removed from every watchlist.`) &&
@@ -142,7 +134,7 @@ export default function SatelliteDetails({ noradId, observer, selected, onToggle
               />
               Selected for passes
             </label>
-            {observer && <button onClick={toggleWatch}>{watched ? '★ Watched' : '☆ Watch'}</button>}
+            <WatchButton noradId={noradId} name={sat.OBJECT_NAME} label />
             {user?.role === 'admin' && (
               <button className="danger" onClick={remove}>
                 Delete

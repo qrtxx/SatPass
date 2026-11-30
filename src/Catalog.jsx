@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api, apiPage, daysSince, formatCount, MAX_SELECTED } from './api.js'
 import { useAuth } from './useAuth.js'
+import WatchButton from './WatchButton.jsx'
 
 const PAGE = 50
 // CelesTrak groups the API accepts; "active" is every working satellite (~17k).
 const GROUPS = ['stations', 'visual', 'active', 'weather', 'science', 'gps-ops', 'galileo', 'starlink']
 
 // query, page (0-based), onSearch and onPage come from the page, which keeps them in the URL.
-export default function Catalog({ observer, selected, onToggle, onClear, onPredict, onOpen, version, query, page, onSearch, onPage }) {
+export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen, version, query, page, onSearch, onPage }) {
   const [result, setResult] = useState(null) // { items, total }
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -47,7 +48,6 @@ export default function Catalog({ observer, selected, onToggle, onClear, onPredi
     }
   }
 
-  const watched = new Set(observer?.watchlist)
   const isAdmin = useAuth().user?.role === 'admin' // only admins may change the catalog
   const full = selected.size >= MAX_SELECTED
   const from = page * PAGE + 1
@@ -138,11 +138,7 @@ export default function Catalog({ observer, selected, onToggle, onClear, onPredi
                       <button className="link" onClick={() => onOpen(id)}>
                         {s.OBJECT_NAME}
                       </button>
-                      {watched.has(id) && (
-                        <span className="badge" title="On this location's watchlist">
-                          ★ watched
-                        </span>
-                      )}
+                      <WatchButton noradId={id} name={s.OBJECT_NAME} />
                     </td>
                     <td className="mono">{id}</td>
                     <td className="mono">{daysSince(s.EPOCH).toFixed(1)} days old</td>

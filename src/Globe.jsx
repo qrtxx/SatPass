@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GlobeGL from 'react-globe.gl'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
+import { behindGlobe, nearestIndex } from './globePick.js'
 import { formatLat, formatLon } from './orbit.js'
 import { orbitRing, positionAt, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
 import { useDetails } from './useDetails.js'
+import WatchButton from './WatchButton.jsx'
 
 // The 3D globe, loaded only when the Globe page opens (it brings three.js, about 1 MB).
 const EARTH_KM = 6371 // the globe's radius is 1; altitudes are given as a fraction of it
@@ -36,6 +38,14 @@ const altitudeOf = (d) => d.altKm / EARTH_KM
 const showWhenFacing = (el, visible) => (el.style.visibility = visible ? 'visible' : 'hidden')
 const NO_PARTICLES = []
 
+function readMap() {
+  try {
+    return localStorage.getItem('satpass.globeMap') === 'day' ? 'day' : 'night'
+  } catch {
+    return 'night'
+  }
+}
+
 function GlobeView() {
   const { selected, observer } = useAppState()
   const { openDetails } = useDetails()
@@ -43,9 +53,15 @@ function GlobeView() {
   const [now, setNow] = useState(() => Date.now())
   const [ringTime, setRingTime] = useState(() => Date.now())
   const [size, setSize] = useState({ width: 0, height: 0 })
+  // What's drawn. The globe's own day/night map is separate from the site's light/dark theme.
+  const [showTicked, setShowTicked] = useState(true)
+  const [showWatched, setShowWatched] = useState(true)
+  const [showLine, setShowLine] = useState(true)
+  const [map, setMap] = useState(readMap)
   const all = useAllSatellites()
   const wrapRef = useRef(null)
   const globeRef = useRef(null)
+  const pressedAt = useRef(null) // where the pointer went down, to tell a click from a drag of the globe
   const requested = useRef(new Set()) // so a fetch still on its way isn't sent twice
   // The globe's HTML layer matches markers by object and recreates them all when its element function changes, so
   // both stay the same from tick to tick: one object per satellite, moved in place, and one stable function.
@@ -55,19 +71,27 @@ function GlobeView() {
   useEffect(() => {
     open.current = openDetails
   }, [openDetails])
+  // The element is centred on the satellite's position, so it's a fixed-size circle with the dot in its middle
+  // (and a generous invisible area around it to click); the name hangs off to the side.
   const satelliteMarker = useCallback((d) => {
     const el = document.createElement('div')
     el.className = 'globe-sat'
     el.setAttribute('aria-hidden', 'true') // the table under the globe lists the same satellites and links
-    el.innerHTML = '<span class="globe-sat-dot"></span><span></span>'
-    el.lastChild.textContent = d.name
-    el.addEventListener('click', () => open.current(d.id))
+    el.innerHTML = '<span class="globe-sat-dot"></span><span class="globe-sat-name"></span>'
+    el.lastChild.textContent = d.watched ? `★ ${d.name}` : d.name
+    el.addEventListener('click', (e) => {
+      e.stopPropagation() // handled here, not by the "nearest dot" pick below
+      open.current(d.id)
+    })
     return el
   }, [])
 
-  // Orbit data for newly ticked satellites.
+  const watchlist = useMemo(() => observer?.watchlist ?? [], [observer])
+  const wantedIds = useMemo(() => [...new Set([...selected, ...watchlist])], [selected, watchlist])
+
+  // Orbit data for newly ticked or watched satellites.
   useEffect(() => {
-    for (const id of selected) {
+    for (const id of wantedIds) {
       if (requested.current.has(id)) continue
       requested.current.add(id)
       api(`/satellites/${id}`).then(
@@ -75,7 +99,7 @@ function GlobeView() {
         () => {}, // a deleted satellite: it just isn't drawn
       )
     }
-  }, [selected])
+  }, [wantedIds])
 
   // Positions every second, rings and the day/night line every minute; paused while the tab is hidden.
   useEffect(() => {
@@ -97,8 +121,24 @@ function GlobeView() {
     if (size.width) globeRef.current?.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, 0)
   }, [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
 
-  const shown = [...selected].map((id) => records.get(id)).filter(Boolean)
-  const positions = shown.map((r) => ({ id: r.sat.NORAD_CAT_ID, name: r.sat.OBJECT_NAME, pos: positionAt(r.satrec, new Date(now)) }))
+  function chooseMap(next) {
+    setMap(next)
+    try {
+      localStorage.setItem('satpass.globeMap', next)
+    } catch {
+      // storage blocked: the choice lasts until the page is reloaded
+    }
+  }
+
+  // Ticked first, then watched ones that aren't ticked, each drawn once.
+  const shownIds = [...(showTicked ? selected : []), ...(showWatched ? watchlist : [])].filter((id, i, ids) => ids.indexOf(id) === i)
+  const shown = shownIds.map((id) => records.get(id)).filter(Boolean)
+  const positions = shown.map((r) => ({
+    id: r.sat.NORAD_CAT_ID,
+    name: r.sat.OBJECT_NAME,
+    watched: watchlist.includes(r.sat.NORAD_CAT_ID),
+    pos: positionAt(r.satrec, new Date(now)),
+  }))
   const located = positions.filter((p) => p.pos)
   const lost = positions.length - located.length
 
@@ -113,40 +153,87 @@ function GlobeView() {
   const accent = color('--accent')
   const warn = color('--warn')
   // Satellites are HTML markers (a dot and the name) at their real height: they always face you and hide behind
-  // the globe. (The points layer would draw a column from the ground up.)
+  // the globe. (The points layer would draw a column from the ground up.) Keyed by watched too, so the ★ updates.
   const satellites = located.map((p) => {
-    const d = markerData.get(p.id) ?? { id: p.id, name: p.name }
-    markerData.set(p.id, Object.assign(d, p.pos))
+    const key = `${p.id}:${p.watched}`
+    const d = markerData.get(key) ?? { id: p.id, name: p.name, watched: p.watched }
+    markerData.set(key, Object.assign(d, p.pos))
     return d
   })
   const muted = color('--muted')
   const { latitude, longitude, name: placeName } = observer ?? {}
   const points = useMemo(() => (placeName ? [{ lat: latitude, lng: longitude, name: placeName }] : []), [latitude, longitude, placeName])
   const paths = useMemo(
-    () => [...rings.map((points) => ({ points, color: `${accent}99` })), { points: dayNight, color: warn }],
-    [rings, dayNight, accent, warn],
+    () => [...rings.map((points) => ({ points, color: `${accent}99` })), ...(showLine ? [{ points: dayNight, color: warn }] : [])],
+    [rings, dayNight, accent, warn, showLine],
   )
   const pointColor = useCallback(() => warn, [warn])
   const particlesColor = useCallback(() => muted, [muted])
   const particlesData = useMemo(() => (all.particles ? [all.particles] : NO_PARTICLES), [all.particles])
-  const onParticleClick = useCallback((p) => open.current(p.id), [])
+
+  // Clicking near one of the all-satellites dots opens it: they're a few pixels wide, so the nearest one within
+  // 16 px (24 px on touch screens) wins, skipping dots behind the Earth. A drag that rotates the globe isn't a click.
+  function pickDot(event) {
+    const start = pressedAt.current
+    if (!all.particles || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
+    const globe = globeRef.current
+    const box = wrapRef.current.getBoundingClientRect()
+    const cam = globe.camera().position
+    const radius = globe.getGlobeRadius()
+    const screen = all.particles.map((p) => {
+      const alt = altitudeOf(p)
+      if (behindGlobe(cam, globe.getCoords(p.lat, p.lng, alt), radius)) return { x: NaN, y: NaN }
+      return globe.getScreenCoords(p.lat, p.lng, alt)
+    })
+    const coarse = window.matchMedia('(pointer: coarse)').matches
+    const i = nearestIndex(screen, event.clientX - box.left, event.clientY - box.top, coarse ? 24 : 16)
+    if (i >= 0) openDetails(all.particles[i].id)
+  }
 
   return (
     <>
-      <p className="row">
+      <fieldset className="globe-controls">
+        <legend className="sr-only">What the globe shows</legend>
+        <label className="check-label">
+          <input type="checkbox" checked={showTicked} onChange={(e) => setShowTicked(e.target.checked)} />
+          Ticked ({selected.size})
+        </label>
+        {observer && (
+          <label className="check-label">
+            <input type="checkbox" checked={showWatched} onChange={(e) => setShowWatched(e.target.checked)} />
+            Watched from {observer.name} ({watchlist.length})
+          </label>
+        )}
         <label className="check-label">
           <input type="checkbox" checked={all.on} onChange={(e) => all.setOn(e.target.checked)} />
-          Show all satellites
+          All satellites
         </label>
-        {all.on && <span className="muted">{all.status}</span>}
-      </p>
-      {selected.size === 0 && (
+        <label className="check-label">
+          <input type="checkbox" checked={showLine} onChange={(e) => setShowLine(e.target.checked)} />
+          Day/night line
+        </label>
+        <span className="segmented" role="group" aria-label="Globe map">
+          <button type="button" aria-pressed={map === 'day'} onClick={() => chooseMap('day')}>
+            ☀ Day map
+          </button>
+          <button type="button" aria-pressed={map === 'night'} onClick={() => chooseMap('night')}>
+            ☾ Night map
+          </button>
+        </span>
+      </fieldset>
+      {all.on && <p className="muted small">{all.status}</p>}
+      {selected.size === 0 && watchlist.length === 0 && !all.on && (
         <p className="muted">
-          Tick satellites on the <Link to="/satellites">Satellites</Link> page to see them here.
+          Tick satellites on the <Link to="/satellites">Satellites</Link> page, or watch some with ☆, to see them here.
         </p>
       )}
       {lost > 0 && <p className="warning">{lost} can't be located (orbit data too old, or the satellite has decayed).</p>}
-      <div className="globe-wrap" ref={wrapRef}>
+      <div
+        className="globe-wrap"
+        ref={wrapRef}
+        onPointerDown={(e) => (pressedAt.current = { x: e.clientX, y: e.clientY })}
+        onClick={pickDot}
+      >
         {size.width > 0 && (
           <GlobeGL
             ref={globeRef}
@@ -154,7 +241,7 @@ function GlobeView() {
             height={size.height}
             backgroundColor="rgba(0,0,0,0)"
             animateIn={false} // no grow-in animation: the globe simply appears (also kind to reduced-motion users)
-            globeImageUrl="/textures/earth-night.jpg"
+            globeImageUrl={map === 'day' ? '/textures/earth-day.jpg' : '/textures/earth-night.jpg'}
             pointsData={points}
             pointLat="lat"
             pointLng="lng"
@@ -182,26 +269,37 @@ function GlobeView() {
             particleLng="lng"
             particleAltitude={altitudeOf}
             particleLabel="name"
-            particlesSize={2}
+            particlesSize={3}
             particlesSizeAttenuation={false}
             particlesColor={particlesColor}
-            onParticleClick={onParticleClick}
           />
         )}
       </div>
       <p className="globe-legend muted">
+        <span style={{ color: accent }}>●</span> ticked and watched (★) satellites, with their orbits
         {all.on && (
           <>
-            <span style={{ color: muted }}>●</span> every other satellite ·{' '}
+            {' · '}
+            <span style={{ color: muted }}>●</span> every other satellite
           </>
         )}
-        <span style={{ color: accent }}>●</span> ticked satellites and their orbits · <span style={{ color: warn }}>●</span> your location
-        and the day/night line
+        {placeName && (
+          <>
+            {' · '}
+            <span style={{ color: warn }}>●</span> {placeName}
+          </>
+        )}
+        {showLine && (
+          <>
+            {' · '}
+            <span style={{ color: warn }}>━</span> day/night line: the edge between the half of Earth in daylight and the half in night
+          </>
+        )}
       </p>
       {located.length > 0 && (
         <div className="scroll">
           <table>
-            <caption className="sr-only">Where the ticked satellites are now</caption>
+            <caption className="sr-only">Where the shown satellites are now</caption>
             <thead>
               <tr>
                 <th>Satellite</th>
@@ -217,6 +315,7 @@ function GlobeView() {
                     <button className="link" onClick={() => openDetails(p.id)}>
                       {p.name}
                     </button>
+                    <WatchButton noradId={p.id} name={p.name} />
                   </td>
                   <td className="mono">{formatLat(p.pos.lat)}</td>
                   <td className="mono">{formatLon(p.pos.lng)}</td>

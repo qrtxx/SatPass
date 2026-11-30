@@ -571,24 +571,69 @@ button.danger-solid {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* A satellite on the globe: a glowing dot and its name. */
+/* A satellite on the globe: a 28 px invisible click area centred on its position, the dot in the middle, the
+   name to the side. */
 .globe-sat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 0;
-  padding: 2px 4px;
-  border: 0;
-  background: none;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
   color: var(--accent);
   font-size: 0.8rem;
   pointer-events: auto;
   cursor: pointer;
 }
+.globe-sat:hover .globe-sat-dot {
+  transform: scale(1.4);
+}
+.globe-sat-name {
+  position: absolute;
+  left: 24px;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000;
+}
+@media (pointer: coarse) {
+  .globe-sat {
+    width: 40px;
+    height: 40px;
+  }
+  .globe-sat-name {
+    left: 32px;
+  }
+}
 .globe-sat-dot {
-  width: 9px;
-  height: 9px;
+  width: 11px;
+  height: 11px;
+  transition: transform 0.1s;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 6px var(--accent);
+}
+/* The one-click watch star next to a satellite's name. */
+.watch-star {
+  min-height: 0;
+  padding: 2px 8px;
+  margin-left: 4px;
+  border: 0;
+  background: none;
+  color: var(--warn);
+  font-size: 1.05rem;
+  line-height: 1;
+}
+@media (max-width: 600px) {
+  .watch-star {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+.globe-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
 }

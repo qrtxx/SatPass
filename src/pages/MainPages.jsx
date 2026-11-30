@@ -41,7 +41,6 @@ export function SatellitesPage() {
 
   return (
     <Catalog
-      observer={app.observer}
       selected={app.selected}
       onToggle={app.toggleSelected}
       onClear={app.clearSelected}
