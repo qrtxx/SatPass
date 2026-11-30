@@ -1,4 +1,5 @@
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -63,3 +64,40 @@ def test_iss_over_almaty_matches_satellite_js():
     assert look(first["rise"])[0] == pytest.approx(227.38, abs=0.01)
     lat, _, alt = orbit.subpoint(rec, t0)
     assert 370 < alt < 460 and abs(lat) <= 51.7
+
+
+# --- Sun and visibility -----------------------------------------------------------------------------------
+
+
+def ts(iso):
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def declination(p):
+    return math.degrees(math.asin(p[2] / math.dist(p, (0, 0, 0))))
+
+
+def test_sun_declination_at_solstice_and_equinox():
+    assert abs(declination(orbit.sun_ecef(ts("2026-06-21T08:24:00Z"))) - 23.44) < 0.05
+    assert abs(declination(orbit.sun_ecef(ts("2026-03-20T14:46:00Z")))) < 0.05
+
+
+def test_sun_elevation_in_almaty():
+    look = orbit.observer_look(43.24, 76.89, 0.8)
+    assert abs(look(orbit.sun_ecef(ts("2026-06-21T06:54:00Z")))[1] - 70.2) < 0.5  # solar noon
+    assert abs(look(orbit.sun_ecef(ts("2026-06-21T18:54:00Z")))[1] - -23.3) < 0.5  # solar midnight
+
+
+def test_is_sunlit_cylinder():
+    sun = (1.5e8, 0, 0)
+    assert orbit.is_sunlit((7000, 0, 0), sun)
+    assert not orbit.is_sunlit((-7000, 0, 0), sun)
+    assert orbit.is_sunlit((-7000, 0, 6500), sun)  # behind Earth, but outside its shadow cylinder
+
+
+def test_visible_needs_all_three_at_the_same_moment():
+    assert orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, -10))
+    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, 5))  # daylight
+    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, False, -10))  # in Earth's shadow
+    low_then_dark = lambda t: (5, True, -10) if t < 300 else (40, False, -10)  # noqa: E731
+    assert not orbit.pass_is_visible(0, 600, 10, low_then_dark)  # sunlit only while too low

@@ -215,3 +215,18 @@ def test_database_constraints_reject_bad_rows(db, row):
     with pytest.raises(IntegrityError):
         db.flush()
     db.rollback()
+
+
+def test_passes_have_visible_flag():
+    passes = client.get("/observers/1/passes", params={"start": START, "hours": 48}).json()["passes"]
+    assert passes and all(isinstance(p["visible"], bool) for p in passes)
+
+
+def test_visible_only_filters():
+    # 10–13 Nov: some ISS passes over Almaty are in Earth's shadow, some just after dusk are sunlit.
+    # (13:38–13:41 UTC on 10 Nov is sunlit and above 10°; checked against satellite.js shadowFraction.)
+    params = {"start": "2026-11-10T00:00:00Z", "hours": 72}
+    every = client.get("/observers/1/passes", params=params).json()["passes"]
+    visible = client.get("/observers/1/passes", params={**params, "visible_only": True}).json()["passes"]
+    assert visible == [p for p in every if p["visible"]]
+    assert 0 < len(visible) < len(every)

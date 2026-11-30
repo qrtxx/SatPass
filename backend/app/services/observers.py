@@ -117,6 +117,7 @@ def predict_passes(
     hours: int,
     min_elevation: float | None,
     norad_ids: list[int] | None = None,
+    visible_only: bool = False,
 ) -> PassReport:
     """Passes of the given satellites (any, watched or not), or of the observer's watchlist when none are given.
     The observer must be the user's own (or the user an admin); the satellites can be any."""
@@ -132,6 +133,7 @@ def predict_passes(
     min_el = obs.min_elevation_deg if min_elevation is None else min_elevation
 
     passes, warnings = [], []
+    look_at = orbit.observer_look(obs.latitude, obs.longitude, obs.elevation_m / 1000)  # for the Sun and visibility
     for sat in satellites:
         age = orbit_age_days(sat, start)
         if age > MAX_ORBIT_AGE_DAYS:
@@ -140,7 +142,8 @@ def predict_passes(
         if age > STALE_AFTER_DAYS:
             warnings.append(f"{sat.OBJECT_NAME}: orbit data is {age:.0f} days old, times may be off by a minute or more")
 
-        look = orbit.observer_view(orbit.build_satrec(sat), obs.latitude, obs.longitude, obs.elevation_m / 1000)
+        rec = orbit.build_satrec(sat)
+        look = orbit.observer_view(rec, obs.latitude, obs.longitude, obs.elevation_m / 1000)
         if look(start.timestamp()) is None:
             warnings.append(f"{sat.OBJECT_NAME}: cannot be propagated (it may have decayed), skipped")
             continue
@@ -149,7 +152,16 @@ def predict_passes(
             angles = look(ts)
             return angles[1] if angles else -90.0
 
+        def sample(ts: float, rec=rec, look=look) -> tuple[float, bool, float]:
+            sat_pos, sun = orbit.ecef_position(rec, ts), orbit.sun_ecef(ts)
+            if sat_pos is None:
+                return -90.0, False, 90.0
+            return look_at(sat_pos)[1], orbit.is_sunlit(sat_pos, sun), look_at(sun)[1]
+
         for p in orbit.find_passes(elevation_at, start.timestamp(), end.timestamp(), min_el):
+            visible = orbit.pass_is_visible(p["rise"], p["set"], min_el, sample)
+            if visible_only and not visible:
+                continue
             peak = _point(look, p["peak"])
             passes.append(
                 SatellitePass(
@@ -159,6 +171,7 @@ def predict_passes(
                     peak=PeakPoint(**peak.model_dump(), elevation_deg=round(p["peak_elevation"], 1)),
                     set=_point(look, p["set"]),
                     duration_seconds=round(p["set"] - p["rise"]),
+                    visible=visible,
                 )
             )
 

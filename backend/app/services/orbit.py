@@ -14,6 +14,7 @@ _EPOCH0 = datetime(1949, 12, 31, tzinfo=timezone.utc)  # SGP4 counts epoch days 
 _XPDOTP = 1440 / (2 * math.pi)  # rev/day -> rad/min
 WGS84_A = 6378.137  # km
 WGS84_E2 = (1 / 298.257223563) * (2 - 1 / 298.257223563)
+EARTH_RADIUS_KM = 6371.0  # mean radius, for the shadow cylinder
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 STEP_S = 60
 PEAK_STEP_S = 10
@@ -79,17 +80,14 @@ def subpoint(rec: Satrec, ts: float) -> tuple[float, float, float] | None:
     return math.degrees(lat), math.degrees(math.atan2(y, x)), altitude
 
 
-def observer_view(rec: Satrec, lat: float, lon: float, height_km: float) -> LookFn:
-    """Returns look(ts) -> (azimuth, elevation) of the satellite seen from the observer, or None."""
+def observer_look(lat: float, lon: float, height_km: float) -> Callable[[tuple[float, float, float]], tuple[float, float]]:
+    """Returns look(point) -> (azimuth, elevation) of any Earth-fixed point (a satellite, the Sun) seen from the observer."""
     la, lo = math.radians(lat), math.radians(lon)
     sin_la, cos_la, sin_lo, cos_lo = math.sin(la), math.cos(la), math.sin(lo), math.cos(lo)
     n = WGS84_A / math.sqrt(1 - WGS84_E2 * sin_la**2)
     ox, oy, oz = (n + height_km) * cos_la * cos_lo, (n + height_km) * cos_la * sin_lo, (n * (1 - WGS84_E2) + height_km) * sin_la
 
-    def look(ts: float) -> tuple[float, float] | None:
-        p = ecef_position(rec, ts)
-        if p is None:
-            return None
+    def look(p: tuple[float, float, float]) -> tuple[float, float]:
         rx, ry, rz = p[0] - ox, p[1] - oy, p[2] - oz
         south = sin_la * cos_lo * rx + sin_la * sin_lo * ry - cos_la * rz
         east = -sin_lo * rx + cos_lo * ry
@@ -99,6 +97,59 @@ def observer_view(rec: Satrec, lat: float, lon: float, height_km: float) -> Look
         return azimuth, elevation
 
     return look
+
+
+def observer_view(rec: Satrec, lat: float, lon: float, height_km: float) -> LookFn:
+    """Returns look(ts) -> (azimuth, elevation) of the satellite seen from the observer, or None."""
+    look_at = observer_look(lat, lon, height_km)
+
+    def look(ts: float) -> tuple[float, float] | None:
+        p = ecef_position(rec, ts)
+        return None if p is None else look_at(p)
+
+    return look
+
+
+# --- Sun and naked-eye visibility -------------------------------------------------------------------------
+
+SUN_LIMIT_DEG = -6.0  # civil twilight: the sky is dark enough below this
+AU_KM = 149_597_870.7
+
+
+def sun_ecef(ts: float) -> tuple[float, float, float]:
+    """The Sun's Earth-fixed position in km. Low-precision Astronomical Almanac formulas (about 0.01°)."""
+    jd = 2440587.5 + ts / 86400.0
+    n = jd - 2451545.0
+    g = math.radians(357.528 + 0.9856003 * n)
+    lam = math.radians(280.460 + 0.9856474 * n + 1.915 * math.sin(g) + 0.020 * math.sin(2 * g))
+    eps = math.radians(23.439 - 0.0000004 * n)
+    r = (1.00014 - 0.01671 * math.cos(g) - 0.00014 * math.cos(2 * g)) * AU_KM
+    x, y, z = r * math.cos(lam), r * math.cos(eps) * math.sin(lam), r * math.sin(eps) * math.sin(lam)
+    theta = gmst(jd)  # the same Earth rotation as ecef_position
+    c, s = math.cos(theta), math.sin(theta)
+    return (c * x + s * y, -s * x + c * y, z)
+
+
+def is_sunlit(sat: tuple[float, float, float], sun: tuple[float, float, float]) -> bool:
+    """Cylindrical shadow model: in shadow only behind Earth and within Earth's radius of the Earth–Sun line."""
+    length = math.dist(sun, (0, 0, 0))
+    s = (sun[0] / length, sun[1] / length, sun[2] / length)
+    along = sat[0] * s[0] + sat[1] * s[1] + sat[2] * s[2]
+    if along > 0:
+        return True
+    return math.dist(sat, (along * s[0], along * s[1], along * s[2])) > EARTH_RADIUS_KM
+
+
+def pass_is_visible(rise: float, set_: float, min_elevation: float, sample: Callable[[float], tuple[float, bool, float]]) -> bool:
+    """Visible if at one moment the satellite is high enough, sunlit, and the observer's sky is dark.
+    sample(ts) -> (satellite elevation, sunlit, sun elevation), checked every PEAK_STEP_S seconds."""
+    t = rise
+    while t <= set_:
+        elevation, sunlit, sun_elevation = sample(t)
+        if elevation >= min_elevation and sunlit and sun_elevation < SUN_LIMIT_DEG:
+            return True
+        t += PEAK_STEP_S
+    return False
 
 
 def azimuth_to_compass(deg: float) -> str:
