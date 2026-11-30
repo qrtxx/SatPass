@@ -6,6 +6,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
   const [start, setStart] = useState('') // empty means "now"
   const [hours, setHours] = useState('24')
   const [minElevation, setMinElevation] = useState('')
+  const [visibleOnly, setVisibleOnly] = useState(false)
   const [watchlist, setWatchlist] = useState([])
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
@@ -29,6 +30,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
     const params = new URLSearchParams({ hours })
     if (start) params.set('start', new Date(start).toISOString())
     if (minElevation !== '') params.set('min_elevation', minElevation)
+    if (visibleOnly) params.set('visible_only', 'true')
     if (source === 'selected') selected.forEach((id) => params.append('norad_id', id))
     return api(`/observers/${observer.id}/passes?${params}`)
       .then(
@@ -105,6 +107,10 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
             onChange={(e) => setMinElevation(e.target.value)}
           />
         </label>
+        <label className="check-label">
+          <input type="checkbox" checked={visibleOnly} onChange={(e) => setVisibleOnly(e.target.checked)} />
+          Visible only
+        </label>
         <button className="primary" disabled={loading || noneSelected}>
           {loading ? 'Calculating…' : 'Predict passes'}
         </button>
@@ -114,8 +120,9 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
       {report && (
         <>
           <p>
-            <b>{report.passes.length}</b> passes between {formatTime(report.start)} and {formatTime(report.end)}, peaking at
-            least {report.min_elevation_deg}° high. Times are local.
+            <b>{report.passes.length}</b> passes between {formatTime(report.start)} and {formatTime(report.end)}, peaking at least{' '}
+            {report.min_elevation_deg}° high. Times are local. Visible means you can see it with the naked eye: it's in sunlight while your
+            sky is dark.
           </p>
           {report.warnings.map((w) => (
             <p key={w} className="warning">
@@ -130,6 +137,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
                     <th>Satellite</th>
                     <th>Rises</th>
                     <th>Highest point</th>
+                    <th>Visible</th>
                     <th>Sets</th>
                     <th>Duration</th>
                   </tr>
@@ -147,6 +155,16 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
                       </td>
                       <td>
                         <span className="mono">{formatPassTime(p.peak.time)}</span> <b>{p.peak.elevation_deg}°</b> {p.peak.compass}
+                      </td>
+                      {/* An icon and a word, never colour alone. */}
+                      <td>
+                        {p.visible ? (
+                          <span className="visible-yes">
+                            <span aria-hidden="true">👁</span> Visible
+                          </span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
                       </td>
                       <td>
                         <span className="mono">{formatPassTime(p.set.time)}</span> {p.set.compass}

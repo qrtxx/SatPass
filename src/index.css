@@ -547,3 +547,9 @@ button.danger-solid {
 .account-form {
   max-width: 420px;
 }
+.next-pass {
+  font-size: 1.15rem;
+}
+.visible-yes {
+  white-space: nowrap;
+}

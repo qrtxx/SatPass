@@ -5,14 +5,15 @@ SatPass predicts when satellites such as the ISS, Hubble and the Chinese space s
 The backend is a REST API built with **FastAPI**, **PostgreSQL**, **SQLAlchemy** and **Alembic**. It is in [`backend/`](backend/). See [`backend/README.md`](backend/README.md) for the endpoints, business rules, database schema and a Swagger test checklist.
 
 A **React** (Vite, react-router) UI in [`src/`](src/) uses that API. Every page has its own URL:
+- **`/` (Tonight):** the next passes you can see with the naked eye from your chosen location, for the satellites it watches, with a countdown to the first one. A pass is visible when the satellite is in sunlight while your sky is dark.
 - **`/satellites`:** browse and search the whole catalog page by page, tick up to 20 satellites and press **Predict passes**, and update orbit data from CelesTrak. The search and page are in the URL (`/satellites?q=starlink&page=3`).
 - **Satellite details:** click a satellite's name on any page to see its orbit, where it is now (refreshed every 5 seconds), its next passes over your location, and Watch and Delete buttons. The details have their own link, for example `?sat=25544`.
-- **`/passes`:** predict for the ticked satellites or for the location's watchlist, over a chosen time window.
+- **`/passes`:** predict for the ticked satellites or for the location's watchlist, over a chosen time window. Each pass says whether it's visible to the naked eye, and **Visible only** hides the rest.
 - **`/locations`:** your locations. Add one by searching a town or village, by using your current location, or by typing coordinates. Elevation is filled in from the place, or estimated from the nearest one.
 - **`/login`, `/register`:** accounts. Passes and locations need one; browsing satellites doesn't.
 - **`/admin`** (admins only): user and catalog counts, the last orbit-data imports, and every user. Each user has a page (`/admin/users/:id`) with their profile, role, locations, and Delete/Restore buttons. Changing a role asks you to re-type your own password; deleting an account asks twice, with the buttons swapped on the second dialog. Deleting is a soft delete: the account can't log in but its data stays, and **Show deleted accounts** on `/admin` lists it so it can be restored.
 - **`/account`:** your details, and changing your email or password (each asks for your current password). You can also delete your own account: it asks twice, and an admin can restore it.
-- **Coming soon:** `/` (Tonight's visible passes) and `/globe`. Their pages are already there as placeholders.
+- **Coming soon:** `/globe`. Its page is already there as a placeholder.
 
 Errors from the API, such as validation errors or a duplicate name, are shown on the page.
 
@@ -141,6 +142,8 @@ Each group can be updated once every 2 hours; CelesTrak blocks clients that down
 ```powershell
 .venv\Scripts\python -m pytest
 ```
+
+The UI's own tests (orbit math and formatting helpers) run from the `SatPass` folder with `npm test`.
 
 ### Reset to the sample data
 

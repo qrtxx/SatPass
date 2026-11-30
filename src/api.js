@@ -76,5 +76,14 @@ export const formatTime = (iso) => new Date(iso).toLocaleString([], { dateStyle:
 export const formatPassTime = (iso) =>
   new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 export const formatDuration = (s) => `${Math.floor(s / 60)} min ${s % 60} s`
+// Time until something starts: "in 2 h 14 min", "in 4 min", or "now". Rounds up, so it never says "in 0 min".
+export function formatCountdown(ms) {
+  if (ms <= 0) return 'now'
+  const minutes = Math.ceil(ms / 60_000)
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (!h) return `in ${m} min`
+  return m ? `in ${h} h ${m} min` : `in ${h} h`
+}
 export const daysSince = (iso) => (Date.now() - new Date(iso).getTime()) / 86_400_000
 export const formatCount = (n) => n.toLocaleString()

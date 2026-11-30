@@ -21,20 +21,6 @@ function Placeholder({ title, children, links = [] }) {
   )
 }
 
-export function TonightPage() {
-  return (
-    <Placeholder
-      title="Tonight"
-      links={[
-        ['/passes', 'Predict passes now'],
-        ['/satellites', 'Browse satellites'],
-      ]}
-    >
-      Tonight's visible passes from your location: the satellites you can see with the naked eye, when and where to look.
-    </Placeholder>
-  )
-}
-
 export function GlobePage() {
   return (
     <Placeholder title="Globe" links={[['/satellites', 'Tick satellites']]}>
