@@ -43,10 +43,6 @@ export function GlobePage() {
   )
 }
 
-export function AccountPage() {
-  return <Placeholder title="Account">Your account details and password.</Placeholder>
-}
-
 export function NotFoundPage() {
   return (
     <section className="card placeholder">

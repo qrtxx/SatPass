@@ -544,3 +544,6 @@ button.danger-solid {
     min-height: 40px;
   }
 }
+.account-form {
+  max-width: 420px;
+}

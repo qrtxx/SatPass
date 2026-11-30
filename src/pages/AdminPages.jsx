@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { startTransition, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, formatCount, formatTime } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
@@ -186,8 +186,12 @@ export function AdminUserPage() {
       await api(`/admin/users/${id}`, { method: 'DELETE' })
       setDialog(null)
       if (user.id === me.id) {
-        logout() // you deleted your own account
-        navigate('/')
+        // You deleted your own account: leave and log out in one transition, or the admin guard sends you to the
+        // login page first (see AccountPage).
+        startTransition(() => {
+          navigate('/', { replace: true })
+          logout()
+        })
       } else navigate('/admin')
     })
 
