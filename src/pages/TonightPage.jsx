@@ -12,6 +12,7 @@ export function TonightPage() {
   const { status } = useAuth()
   const { observer, observersLoaded } = useAppState()
 
+  if (status === 'loading') return <p className="card muted">Checking your login…</p> // not the logged-out prompt for a moment
   if (status !== 'user')
     return (
       <section className="card">

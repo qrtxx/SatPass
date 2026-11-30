@@ -163,7 +163,12 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
                             <span aria-hidden="true">👁</span> Visible
                           </span>
                         ) : (
-                          <span className="muted">—</span>
+                          <>
+                            <span className="muted" aria-hidden="true">
+                              —
+                            </span>
+                            <span className="sr-only">Not visible</span>
+                          </>
                         )}
                       </td>
                       <td>

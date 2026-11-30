@@ -20,14 +20,21 @@ export default function Globe() {
   if (!webgl)
     return (
       <p>
-        Your browser can't draw the 3D globe (WebGL is off or not supported). The <Link to="/satellites">Satellites</Link> page and
-        the satellite details show the same positions as text.
+        Your browser can't draw the 3D globe (WebGL is off or not supported). The <Link to="/satellites">Satellites</Link> page and the
+        satellite details show the same positions as text.
       </p>
     )
   return <GlobeView />
 }
 
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+// Accessors live outside the component: the globe treats a new function (or a new data array) as new data and
+// rebuilds that layer, which for ~17,000 satellites is real work. Everything passed to it stays stable between
+// the 1-second position ticks unless its contents changed.
+const altitudeOf = (d) => d.altKm / EARTH_KM
+const showWhenFacing = (el, visible) => (el.style.visibility = visible ? 'visible' : 'hidden')
+const NO_PARTICLES = []
 
 function GlobeView() {
   const { selected, observer } = useAppState()
@@ -88,7 +95,7 @@ function GlobeView() {
     // Further back in a tall, narrow frame (a phone), so the whole globe fits across.
     const altitude = Math.max(2.5, (1.9 * size.height) / (size.width || 1))
     if (size.width) globeRef.current?.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, 0)
-  }, [observer, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
 
   const shown = [...selected].map((id) => records.get(id)).filter(Boolean)
   const positions = shown.map((r) => ({ id: r.sat.NORAD_CAT_ID, name: r.sat.OBJECT_NAME, pos: positionAt(r.satrec, new Date(now)) }))
@@ -112,9 +119,17 @@ function GlobeView() {
     markerData.set(p.id, Object.assign(d, p.pos))
     return d
   })
-  const points = observer ? [{ lat: observer.latitude, lng: observer.longitude, name: observer.name }] : []
   const muted = color('--muted')
-  const paths = [...rings.map((points) => ({ points, color: `${accent}99` })), { points: dayNight, color: warn }]
+  const { latitude, longitude, name: placeName } = observer ?? {}
+  const points = useMemo(() => (placeName ? [{ lat: latitude, lng: longitude, name: placeName }] : []), [latitude, longitude, placeName])
+  const paths = useMemo(
+    () => [...rings.map((points) => ({ points, color: `${accent}99` })), { points: dayNight, color: warn }],
+    [rings, dayNight, accent, warn],
+  )
+  const pointColor = useCallback(() => warn, [warn])
+  const particlesColor = useCallback(() => muted, [muted])
+  const particlesData = useMemo(() => (all.particles ? [all.particles] : NO_PARTICLES), [all.particles])
+  const onParticleClick = useCallback((p) => open.current(p.id), [])
 
   return (
     <>
@@ -145,32 +160,32 @@ function GlobeView() {
             pointLng="lng"
             pointAltitude={0.005}
             pointRadius={0.5}
-            pointColor={() => warn}
+            pointColor={pointColor}
             pointLabel="name"
             htmlElementsData={satellites}
             htmlLat="lat"
             htmlLng="lng"
-            htmlAltitude={(d) => d.altKm / EARTH_KM}
+            htmlAltitude={altitudeOf}
             htmlElement={satelliteMarker}
-            htmlElementVisibilityModifier={(el, visible) => (el.style.visibility = visible ? 'visible' : 'hidden')}
+            htmlElementVisibilityModifier={showWhenFacing}
             htmlTransitionDuration={0}
             pathsData={paths}
             pathPoints="points"
             pathPointLat="lat"
             pathPointLng="lng"
-            pathPointAlt={(pt) => pt.altKm / EARTH_KM}
+            pathPointAlt={altitudeOf}
             pathColor="color"
             pathStroke={1.2}
             pathTransitionDuration={0}
-            particlesData={all.particles ? [all.particles] : []}
+            particlesData={particlesData}
             particleLat="lat"
             particleLng="lng"
-            particleAltitude={(p) => p.altKm / EARTH_KM}
+            particleAltitude={altitudeOf}
             particleLabel="name"
             particlesSize={2}
             particlesSizeAttenuation={false}
-            particlesColor={() => muted}
-            onParticleClick={(p) => openDetails(p.id)}
+            particlesColor={particlesColor}
+            onParticleClick={onParticleClick}
           />
         )}
       </div>
@@ -234,20 +249,29 @@ function useAllSatellites() {
     if (!on || !elements) return
     const worker = new Worker(new URL('./allSatellites.worker.js', import.meta.url), { type: 'module' })
     let logged = false
+    let ready = false
+    let busy = false // a tick is being computed: don't queue another one behind it (slow phones)
+    const tick = () => {
+      if (!ready || busy || document.visibilityState !== 'visible') return
+      busy = true
+      worker.postMessage({ type: 'tick', time: Date.now() })
+    }
     worker.onmessage = ({ data: msg }) => {
       if (msg.type === 'loaded') {
         setLoaded(msg)
-        worker.postMessage({ type: 'tick', time: Date.now() })
+        ready = true
+        tick()
       } else if (msg.type === 'positions') {
+        busy = false
         if (!logged) console.info(`All satellites: ${msg.data.length / 3} propagated in ${Math.round(msg.ms)} ms`)
         logged = true
         setPositions(msg.data)
       }
     }
     worker.postMessage({ type: 'load', fields: elements.fields, rows: elements.rows })
-    const tick = setInterval(() => document.visibilityState === 'visible' && worker.postMessage({ type: 'tick', time: Date.now() }), 2000)
+    const timer = setInterval(tick, 2000)
     return () => {
-      clearInterval(tick)
+      clearInterval(timer)
       worker.terminate()
       setLoaded(null)
       setPositions(null)
