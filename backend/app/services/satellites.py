@@ -38,6 +38,26 @@ def count_satellites(db: Session, search: str | None) -> int:
     return db.scalar(select(func.count()).select_from(SatelliteModel).where(_search_filter(search)))
 
 
+# What a browser needs to run SGP4 itself (satellite.js json2satrec), in this order.
+ELEMENT_FIELDS = [
+    "NORAD_CAT_ID", "OBJECT_NAME", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
+    "ARG_OF_PERICENTER", "MEAN_ANOMALY", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT",
+]  # fmt: skip
+
+
+def all_elements(db: Session) -> dict:
+    """Every satellite's orbital elements as rows of plain values (arrays, not objects, to keep ~17,000 small).
+    Selects columns only, no ORM objects, so it stays fast."""
+    columns = [getattr(SatelliteModel, f) for f in ELEMENT_FIELDS]
+    epoch = ELEMENT_FIELDS.index("EPOCH")
+    rows = []
+    for row in db.execute(select(*columns).order_by(SatelliteModel.NORAD_CAT_ID)):
+        row = list(row)
+        row[epoch] = as_utc(row[epoch]).isoformat().replace("+00:00", "Z")
+        rows.append(row)
+    return {"fields": ELEMENT_FIELDS, "rows": rows}
+
+
 def get_satellite(db: Session, norad_id: int) -> SatelliteModel:
     sat = db.get(SatelliteModel, norad_id)
     if sat is None:

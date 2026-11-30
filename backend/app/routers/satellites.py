@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from typing import Annotated
 
@@ -38,6 +39,19 @@ def list_satellites(
 ):
     response.headers["X-Total-Count"] = str(service.count_satellites(db, search))
     return service.list_satellites(db, search, limit, offset)
+
+
+# Declared before /{norad_id}: otherwise "elements" would be read as a NORAD ID (and rejected with 422).
+@router.get(
+    "/elements",
+    summary="Every satellite's orbital elements, compact (for drawing all satellites on the globe)",
+    description="`{\"fields\": [...], \"rows\": [[...], ...]}`: one array per satellite, in the order of `fields`. "
+    "Gzip-compressed when the client accepts it.",
+    responses={200: {"content": {"application/json": {"example": {"fields": ["NORAD_CAT_ID", "OBJECT_NAME", "EPOCH", "…"], "rows": [[25544, "ISS (ZARYA)", "2026-11-04T21:15:15.204960Z", "…"]]}}}}},
+)
+def all_elements(db: DbSession):
+    # Plain json.dumps: FastAPI's encoder is slow for ~17,000 rows, and the data is already plain values.
+    return Response(content=json.dumps(service.all_elements(db)), media_type="application/json")
 
 
 @router.post(

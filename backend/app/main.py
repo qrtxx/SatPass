@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.exc import IntegrityError
 
@@ -11,6 +12,8 @@ app = FastAPI(
     description="Predicts when satellites pass over an observer, from CelesTrak orbital elements. "
     "Data is stored in PostgreSQL.",
 )
+# Compresses larger responses for clients that accept it (e.g. the globe's bulk elements: ~2.5 MB → ~1 MB).
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(auth.router)
 app.include_router(satellites.router)
 app.include_router(observers.router)

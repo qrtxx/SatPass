@@ -230,3 +230,34 @@ def test_visible_only_filters():
     visible = client.get("/observers/1/passes", params={**params, "visible_only": True}).json()["passes"]
     assert visible == [p for p in every if p["visible"]]
     assert 0 < len(visible) < len(every)
+
+
+# --- Bulk orbital elements (the globe's "all satellites") -----------------------------------------------------
+
+ELEMENT_FIELDS = [
+    "NORAD_CAT_ID", "OBJECT_NAME", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
+    "ARG_OF_PERICENTER", "MEAN_ANOMALY", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT",
+]  # fmt: skip
+
+
+def test_elements_lists_every_satellite():
+    from datetime import datetime
+
+    r = TestClient(app).get("/satellites/elements")  # a fresh client: no login needed
+    assert r.status_code == 200
+    body = r.json()
+    assert body["fields"] == ELEMENT_FIELDS
+    assert len(body["rows"]) == int(client.get("/satellites", params={"limit": 1}).headers["X-Total-Count"])
+    iss = dict(zip(body["fields"], next(row for row in body["rows"] if row[0] == 25544)))
+    expected = client.get("/satellites/25544").json()
+    assert datetime.fromisoformat(iss.pop("EPOCH")) == datetime.fromisoformat(expected["EPOCH"])
+    assert iss == {k: expected[k] for k in iss}
+
+
+def test_elements_is_gzipped():
+    r = client.get("/satellites/elements", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+
+
+def test_elements_route_does_not_shadow_ids():
+    assert client.get("/satellites/25544").status_code == 200
