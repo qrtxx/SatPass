@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from './api.js'
+import PageHeader from './PageHeader.jsx'
 import PlaceSearch from './PlaceSearch.jsx'
 
 const FIELDS = [
@@ -102,84 +103,95 @@ export default function Locations({ observers, onChange }) {
   }
 
   return (
-    <section className="card">
-      <h2>{editingId ? 'Edit location' : 'Add a location'}</h2>
-      <PlaceSearch onPick={pickPlace} />
-      <p className="actions">
-        <button type="button" onClick={useMyLocation}>
-          Use my current location
-        </button>
-        <button
-          type="button"
-          disabled={form.latitude === '' || form.longitude === ''}
-          onClick={() => estimateElevation(form.latitude, form.longitude)}
-        >
-          Estimate elevation
-        </button>
-      </p>
-      {hint && (
-        <p className="muted" role="status">
-          {hint}
-        </p>
-      )}
-      <form onSubmit={save} className="row">
-        {FIELDS.map(([key, label]) => (
-          <label key={key}>
-            {label}
-            <input
-              type={key === 'name' ? 'text' : 'number'}
-              step={key === 'name' ? undefined : 'any'}
-              value={form[key]}
-              onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-            />
-          </label>
-        ))}
-        <button>{editingId ? 'Save changes' : 'Add location'}</button>
-        {editingId && (
-          <button type="button" onClick={reset}>
-            Cancel
+    <section className="page-medium">
+      <PageHeader
+        title="My locations"
+        description="Where you watch from. Passes, Tonight and the globe use the location chosen in the navbar."
+      />
+      <div className="card">
+        <h3 className="card-title">{editingId ? 'Edit location' : 'Add a location'}</h3>
+        <PlaceSearch onPick={pickPlace} />
+        <p className="actions">
+          <button type="button" onClick={useMyLocation}>
+            Use my current location
           </button>
+          <button
+            type="button"
+            disabled={form.latitude === '' || form.longitude === ''}
+            onClick={() => estimateElevation(form.latitude, form.longitude)}
+          >
+            Estimate elevation
+          </button>
+        </p>
+        {hint && (
+          <p className="muted" role="status">
+            {hint}
+          </p>
         )}
-      </form>
-      {error && <p className="error">{error}</p>}
-      <p className="muted small">
-        Places from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).
-      </p>
+        <form onSubmit={save} className="form-grid">
+          {FIELDS.map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input
+                type={key === 'name' ? 'text' : 'number'}
+                step={key === 'name' ? undefined : 'any'}
+                value={form[key]}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+              />
+            </label>
+          ))}
+          <p className="actions form-actions">
+            <button className="primary">{editingId ? 'Save changes' : 'Add location'}</button>
+            {editingId && (
+              <button type="button" onClick={reset}>
+                Cancel
+              </button>
+            )}
+          </p>
+        </form>
+        {error && <p className="error">{error}</p>}
+        <p className="muted small">
+          Places from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).
+        </p>
+      </div>
 
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              {FIELDS.map(([key, label]) => (
-                <th key={key}>{label}</th>
-              ))}
-              <th>Watching</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {observers.map((o) => (
-              <tr key={o.id}>
-                {FIELDS.map(([key]) => (
-                  <td key={key}>{o[key]}</td>
+      <div className="card">
+        <h3 className="card-title">Your locations</h3>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                {FIELDS.map(([key, label]) => (
+                  <th key={key}>{label}</th>
                 ))}
-                <td>{o.watchlist.length}</td>
-                <td className="actions">
-                  <button
-                    onClick={() => {
-                      setEditingId(o.id)
-                      setForm(Object.fromEntries(FIELDS.map(([key]) => [key, String(o[key])])))
-                      setError('')
-                    }}
-                  >
-                    Edit
-                  </button>
-                  <button onClick={() => remove(o)}>Delete</button>
-                </td>
+                <th>Watching</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {observers.map((o) => (
+                <tr key={o.id}>
+                  {FIELDS.map(([key]) => (
+                    <td key={key}>{o[key]}</td>
+                  ))}
+                  <td>{o.watchlist.length}</td>
+                  <td className="actions">
+                    <button
+                      onClick={() => {
+                        setEditingId(o.id)
+                        setForm(Object.fromEntries(FIELDS.map(([key]) => [key, String(o[key])])))
+                        setError('')
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button onClick={() => remove(o)}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
   )

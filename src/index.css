@@ -220,7 +220,7 @@ label > select {
   color: var(--muted);
 }
 .location select {
-  min-height: 38px;
+  min-height: 40px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -1058,4 +1058,92 @@ textarea {
   .nav {
     order: 5;
   }
+}
+/* --- Tonight: the next visible pass, large ------------------------------------------------------------------- */
+.hero {
+  margin-bottom: 16px;
+  padding: 24px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface) 70%);
+}
+.eyebrow {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hero-title {
+  margin: 6px 0 0;
+  font-size: 1.4rem;
+}
+.countdown {
+  margin: 4px 0 16px;
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.hero-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+.hero-facts dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.hero-facts dd {
+  margin: 2px 0 0;
+}
+.card + .card,
+.warning + .card,
+.card + .warning {
+  margin-top: 16px;
+}
+.warning + .warning {
+  margin-top: 8px;
+}
+/* --- Page sections -------------------------------------------------------------------------------------------- */
+.card-title {
+  margin: 0 0 12px;
+}
+.danger-zone {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+/* Labelled fields in two columns on wider screens, one on phones. */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 16px;
+  margin: 12px 0;
+}
+.form-actions {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+}
+/* Buttons in a stacked form are as wide as their words, not the whole column. */
+.stack > button,
+.account-form button {
+  justify-self: start;
+}
+/* A satellite's name and its ☆ stay together on one line; the table scrolls instead. */
+.name-cell {
+  white-space: nowrap;
+}
+.auth-card {
+  text-align: center;
+}
+.auth-card form,
+.auth-card .error {
+  text-align: left;
+}
+.auth-card h2 {
+  margin-top: 8px;
+}
+/* A heading at the top of a card doesn't need the section gap above it. */
+.card > h3:first-child,
+.card > h2:first-child {
+  margin-top: 0;
 }

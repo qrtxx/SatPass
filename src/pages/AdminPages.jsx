@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, formatCount, formatTime } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
+import PageHeader from '../PageHeader.jsx'
 import { AdminTabs } from './AdminCatalogPage.jsx'
 import { useAuth } from '../useAuth.js'
 
@@ -32,69 +33,70 @@ export function AdminPage() {
   }, [search, showDeleted])
 
   return (
-    <section className="card">
-      <AdminTabs />
-      <h2>Admin dashboard</h2>
-      {error && <p className="error">{error}</p>}
-      {stats && (
-        <>
-          <div className="stats">
-            {[
-              ['Users', stats.users],
-              ['Admins', stats.admins],
-              ['Deleted accounts', stats.deleted_users],
-              ['Satellites', stats.satellites],
-              ['Places', stats.places],
-            ].map(([label, value]) => (
-              <div key={label} className="stat">
-                <b className="mono">{formatCount(value)}</b>
-                {label}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      <h3>Users</h3>
-      <div className="row">
-        <label>
-          Search by username or email
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={100} />
-        </label>
-        <label className="check-label">
-          <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
-          Show deleted accounts
-        </label>
-      </div>
-      {users && users.length === 0 && <p className="empty">No users match “{search.trim()}”.</p>}
-      {users && users.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Username</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Joined</th>
-                <th>Locations</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id} className={u.deleted_at ? 'muted' : undefined}>
-                  <td>
-                    <Link to={`/admin/users/${u.id}`}>{u.username}</Link> {u.deleted_at && <span className="coming-soon">deleted</span>}
-                  </td>
-                  <td>{u.email}</td>
-                  <td>{u.role === 'admin' ? <span className="coming-soon">admin</span> : 'user'}</td>
-                  <td className="mono">{formatTime(u.created_at)}</td>
-                  <td className="mono">{u.location_count}</td>
-                </tr>
+    <section className="page-medium">
+      <PageHeader title="Admin" description="Users and their accounts, and the satellite catalog." actions={<AdminTabs />} />
+      <div className="card">
+        {error && <p className="error">{error}</p>}
+        {stats && (
+          <>
+            <div className="stats">
+              {[
+                ['Users', stats.users],
+                ['Admins', stats.admins],
+                ['Deleted accounts', stats.deleted_users],
+                ['Satellites', stats.satellites],
+                ['Places', stats.places],
+              ].map(([label, value]) => (
+                <div key={label} className="stat">
+                  <b className="mono">{formatCount(value)}</b>
+                  {label}
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </>
+        )}
+
+        <h3>Users</h3>
+        <div className="row">
+          <label>
+            Search by username or email
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={100} />
+          </label>
+          <label className="check-label">
+            <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+            Show deleted accounts
+          </label>
         </div>
-      )}
+        {users && users.length === 0 && <p className="empty">No users match “{search.trim()}”.</p>}
+        {users && users.length > 0 && (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Joined</th>
+                  <th>Locations</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id} className={u.deleted_at ? 'muted' : undefined}>
+                    <td>
+                      <Link to={`/admin/users/${u.id}`}>{u.username}</Link> {u.deleted_at && <span className="coming-soon">deleted</span>}
+                    </td>
+                    <td>{u.email}</td>
+                    <td>{u.role === 'admin' ? <span className="coming-soon">admin</span> : 'user'}</td>
+                    <td className="mono">{formatTime(u.created_at)}</td>
+                    <td className="mono">{u.location_count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </section>
   )
 }
@@ -111,7 +113,14 @@ export function AdminUserPage() {
   const [dialogError, setDialogError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(() => api(`/admin/users/${id}`).then((u) => (setUser(u), setError('')), (e) => setError(e.message)), [id])
+  const load = useCallback(
+    () =>
+      api(`/admin/users/${id}`).then(
+        (u) => (setUser(u), setError('')),
+        (e) => setError(e.message),
+      ),
+    [id],
+  )
 
   useEffect(() => {
     load()
@@ -303,7 +312,6 @@ export function AdminUserPage() {
               )}
             </ConfirmDialog>
           )}
-
         </>
       )}
     </section>

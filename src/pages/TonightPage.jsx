@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { api, formatCountdown, formatDuration, formatPassTime } from '../api.js'
+import { api, formatCountdown, formatDuration, formatPassTime, mergeWarnings } from '../api.js'
+import PageHeader from '../PageHeader.jsx'
 import { useAppState } from '../useAppState.js'
 import { useAuth } from '../useAuth.js'
 import { useDetails } from '../useDetails.js'
@@ -15,26 +16,29 @@ export function TonightPage() {
   if (status === 'loading') return <p className="card muted">Checking your login…</p> // not the logged-out prompt for a moment
   if (status !== 'user')
     return (
-      <section className="card">
-        <h2>Tonight</h2>
-        <p>
-          Log in to see tonight's visible passes from your location: the satellites you can see with the naked eye, when and where to look.
-        </p>
-        <p className="actions">
-          <Link className="button primary" to="/login">
-            Log in
-          </Link>
-          <Link className="button" to="/register">
-            Sign up
-          </Link>
-        </p>
+      <section className="page-medium">
+        <PageHeader
+          title="Tonight"
+          description="The satellites you can see with the naked eye from your location: when to go outside and where to look."
+        />
+        <div className="card hero">
+          <p>Log in to see tonight's visible passes from your location.</p>
+          <p className="actions">
+            <Link className="button primary" to="/login">
+              Log in
+            </Link>
+            <Link className="button" to="/register">
+              Sign up
+            </Link>
+          </p>
+        </div>
       </section>
     )
   if (!observer)
     return (
-      <section className="card">
-        <h2>Tonight</h2>
-        <p>
+      <section className="page-medium">
+        <PageHeader title="Tonight" />
+        <p className="card">
           {observersLoaded ? (
             <>
               Add your location in <Link to="/locations">My locations</Link> to see what's overhead.
@@ -47,11 +51,11 @@ export function TonightPage() {
     )
   if (observer.watchlist.length === 0)
     return (
-      <section className="card">
-        <h2>Tonight from {observer.name}</h2>
-        <p>
-          Watch satellites at {observer.name} to see them here: open one on the <Link to="/satellites">Satellites</Link> page and press
-          Watch.
+      <section className="page-medium">
+        <PageHeader title={`Tonight from ${observer.name}`} />
+        <p className="card">
+          Watch satellites at {observer.name} to see them here: on the <Link to="/satellites">Satellites</Link> page, press the ☆ next to
+          a satellite.
         </p>
       </section>
     )
@@ -98,66 +102,92 @@ function VisiblePasses({ observer }) {
     return () => clearInterval(timer)
   }, [])
 
+  const later = report?.passes.slice(1) ?? []
   return (
-    <section className="card">
-      <h2>Tonight from {observer.name}</h2>
+    <section className="page-medium">
+      <PageHeader
+        title={`Tonight from ${observer.name}`}
+        description={`Naked-eye visible passes in the next 24 hours, for the satellites watched from ${observer.name}. Times are in your time zone (${TIME_ZONE}).`}
+      />
       {error && <p className="error">{error}</p>}
-      {!report && !error && <p className="muted">Calculating…</p>}
-      {report && (
-        <>
-          {next ? (
-            <p className="next-pass">
-              Next visible pass: <b>{next.name}</b>, <b>{formatCountdown(new Date(next.rise.time).getTime() - now)}</b>
-            </p>
-          ) : (
-            <p>No visible passes from {observer.name} in the next 24 hours.</p>
-          )}
-          {report.warnings.map((w) => (
-            <p key={w} className="warning">
-              {w}
-            </p>
-          ))}
-          {report.passes.length > 0 && (
-            <>
-              <p className="muted">
-                Visible passes in the next 24 hours, for the satellites watched from {observer.name}. Times are in your time zone (
-                {TIME_ZONE}).
-              </p>
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Satellite</th>
-                      <th>Rises</th>
-                      <th>Highest point</th>
-                      <th>Sets</th>
-                      <th>Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.passes.map((p) => (
-                      <tr key={`${p.norad_id}-${p.rise.time}`}>
-                        <td>
-                          <button className="link" onClick={() => openDetails(p.norad_id)}>
-                            {p.name}
-                          </button>
-                        </td>
-                        <td>
-                          <span className="mono">{formatPassTime(p.rise.time)}</span> {p.rise.compass}
-                        </td>
-                        <td>
-                          <b>{p.peak.elevation_deg}°</b> {p.peak.compass}
-                        </td>
-                        <td>{p.set.compass}</td>
-                        <td className="mono">{formatDuration(p.duration_seconds)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </>
+      {!report && !error && <p className="card muted">Calculating…</p>}
+      {report &&
+        mergeWarnings(report.warnings).map((w) => (
+          <p key={w} className="warning">
+            {w}
+          </p>
+        ))}
+      {report && !next && <p className="card">No visible passes from {observer.name} in the next 24 hours.</p>}
+      {next && (
+        // The one thing to know: when to go out, and where to look.
+        <div className="card hero">
+          <p className="eyebrow">Next visible pass</p>
+          <h3 className="hero-title">
+            <button className="link" onClick={() => openDetails(next.norad_id)}>
+              {next.name}
+            </button>
+          </h3>
+          <p className="countdown">{formatCountdown(new Date(next.rise.time).getTime() - now)}</p>
+          <dl className="hero-facts">
+            <div>
+              <dt>Rises</dt>
+              <dd>
+                <span className="mono">{formatPassTime(next.rise.time)}</span> in the {next.rise.compass}
+              </dd>
+            </div>
+            <div>
+              <dt>Highest</dt>
+              <dd>
+                <b>{next.peak.elevation_deg}°</b> in the {next.peak.compass}
+              </dd>
+            </div>
+            <div>
+              <dt>Sets</dt>
+              <dd>in the {next.set.compass}</dd>
+            </div>
+            <div>
+              <dt>Lasts</dt>
+              <dd className="mono">{formatDuration(next.duration_seconds)}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
+      {later.length > 0 && (
+        <div className="card">
+          <h3>Later</h3>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Satellite</th>
+                  <th>Rises</th>
+                  <th>Highest point</th>
+                  <th>Sets</th>
+                  <th>Duration</th>
+                </tr>
+              </thead>
+              <tbody>
+                {later.map((p) => (
+                  <tr key={`${p.norad_id}-${p.rise.time}`}>
+                    <td>
+                      <button className="link" onClick={() => openDetails(p.norad_id)}>
+                        {p.name}
+                      </button>
+                    </td>
+                    <td>
+                      <span className="mono">{formatPassTime(p.rise.time)}</span> {p.rise.compass}
+                    </td>
+                    <td>
+                      <b>{p.peak.elevation_deg}°</b> {p.peak.compass}
+                    </td>
+                    <td>{p.set.compass}</td>
+                    <td className="mono">{formatDuration(p.duration_seconds)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
     </section>
   )

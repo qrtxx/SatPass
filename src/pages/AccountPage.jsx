@@ -2,6 +2,7 @@ import { startTransition, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api, formatTime } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
+import PageHeader from '../PageHeader.jsx'
 import { useAuth } from '../useAuth.js'
 
 // One account form: submit, then show "done" or the API's error under it.
@@ -72,94 +73,106 @@ export function AccountPage() {
 
   if (!user) return null
   return (
-    <section className="card">
-      <h2>Account</h2>
-      <dl className="facts">
-        <dt>Username</dt>
-        <dd>{user.username}</dd>
-        <dt>Email</dt>
-        <dd>{user.email}</dd>
-        <dt>Role</dt>
-        <dd>{user.role === 'admin' ? 'Administrator' : 'User'}</dd>
-        <dt>Joined</dt>
-        <dd className="mono">{formatTime(user.created_at)}</dd>
-      </dl>
-
-      <h3>Change email</h3>
-      <form className="stack account-form" onSubmit={email.onSubmit}>
-        <label>
-          New email
-          <input name="email" type="email" autoComplete="email" required maxLength={254} />
-        </label>
-        <label>
-          Current password
-          <input name="password" type="password" autoComplete="current-password" required />
-        </label>
-        <button className="primary" disabled={email.busy}>
-          {email.busy ? 'Saving…' : 'Change email'}
-        </button>
-        <FormStatus form={email} />
-      </form>
-
-      <h3>Change password</h3>
-      <form className="stack account-form" onSubmit={password.onSubmit}>
-        <label>
-          Current password
-          <input name="current_password" type="password" autoComplete="current-password" required />
-        </label>
-        <label>
-          New password
-          <input name="new_password" type="password" autoComplete="new-password" required minLength={8} maxLength={128} />
-        </label>
-        <label>
-          Repeat the new password
-          <input name="repeat" type="password" autoComplete="new-password" required minLength={8} maxLength={128} />
-        </label>
-        <button className="primary" disabled={password.busy}>
-          {password.busy ? 'Saving…' : 'Change password'}
-        </button>
-        <FormStatus form={password} />
-      </form>
-
-      <h3>Delete account</h3>
-      <p className="muted">You'll be logged out and can't log in again. An administrator can restore your account.</p>
-      <p>
-        <button className="danger" onClick={() => setDialog('ask')}>
-          Delete my account
-        </button>
-      </p>
-
-      {dialog === 'ask' && (
-        <ConfirmDialog key="ask" title="Delete your account?" confirmLabel="Continue" onCancel={() => setDialog(null)} onConfirm={() => setDialog('sure')}>
-          <p>Your username and email stay taken, and your locations are kept.</p>
-        </ConfirmDialog>
-      )}
-      {dialog === 'sure' && (
-        // The second confirmation swaps the buttons, so clicking twice in the same spot doesn't delete.
-        <ConfirmDialog
-          key="sure"
-          title="Are you sure?"
-          confirmLabel="Delete my account"
-          danger
-          cancelFirst={false}
-          focusCancel={false}
-          busy={busy}
-          onCancel={() => (setDialog(null), setDialogError(''))}
-          onConfirm={deleteAccount}
-        >
-          <p>You'll be logged out and can't log in again. An administrator can restore your account.</p>
+    <section className="page-narrow">
+      <PageHeader title="Account" description="Your details, and changing your email or password." />
+      <div className="card">
+        <h3 className="card-title">Your details</h3>
+        <dl className="facts">
+          <dt>Username</dt>
+          <dd>{user.username}</dd>
+          <dt>Email</dt>
+          <dd>{user.email}</dd>
+          <dt>Role</dt>
+          <dd>{user.role === 'admin' ? 'Administrator' : 'User'}</dd>
+          <dt>Joined</dt>
+          <dd className="mono">{formatTime(user.created_at)}</dd>
+        </dl>
+      </div>
+      <div className="card">
+        <h3 className="card-title">Change email</h3>
+        <form className="stack account-form" onSubmit={email.onSubmit}>
           <label>
-            Re-type your password to confirm
-            {/* new-password: browsers don't autofill it, so the password really is re-typed */}
-            <input name="password" type="password" autoComplete="new-password" required data-autofocus />
+            New email
+            <input name="email" type="email" autoComplete="email" required maxLength={254} />
           </label>
-          {dialogError && (
-            <p className="error" role="alert">
-              {dialogError}
-            </p>
-          )}
-        </ConfirmDialog>
-      )}
+          <label>
+            Current password
+            <input name="password" type="password" autoComplete="current-password" required />
+          </label>
+          <button className="primary" disabled={email.busy}>
+            {email.busy ? 'Saving…' : 'Change email'}
+          </button>
+          <FormStatus form={email} />
+        </form>
+      </div>
+      <div className="card">
+        <h3 className="card-title">Change password</h3>
+        <form className="stack account-form" onSubmit={password.onSubmit}>
+          <label>
+            Current password
+            <input name="current_password" type="password" autoComplete="current-password" required />
+          </label>
+          <label>
+            New password
+            <input name="new_password" type="password" autoComplete="new-password" required minLength={8} maxLength={128} />
+          </label>
+          <label>
+            Repeat the new password
+            <input name="repeat" type="password" autoComplete="new-password" required minLength={8} maxLength={128} />
+          </label>
+          <button className="primary" disabled={password.busy}>
+            {password.busy ? 'Saving…' : 'Change password'}
+          </button>
+          <FormStatus form={password} />
+        </form>
+      </div>
+      <div className="card danger-zone">
+        <h3 className="card-title">Delete account</h3>
+        <p className="muted">You'll be logged out and can't log in again. An administrator can restore your account.</p>
+        <p>
+          <button className="danger" onClick={() => setDialog('ask')}>
+            Delete my account
+          </button>
+        </p>
+
+        {dialog === 'ask' && (
+          <ConfirmDialog
+            key="ask"
+            title="Delete your account?"
+            confirmLabel="Continue"
+            onCancel={() => setDialog(null)}
+            onConfirm={() => setDialog('sure')}
+          >
+            <p>Your username and email stay taken, and your locations are kept.</p>
+          </ConfirmDialog>
+        )}
+        {dialog === 'sure' && (
+          // The second confirmation swaps the buttons, so clicking twice in the same spot doesn't delete.
+          <ConfirmDialog
+            key="sure"
+            title="Are you sure?"
+            confirmLabel="Delete my account"
+            danger
+            cancelFirst={false}
+            focusCancel={false}
+            busy={busy}
+            onCancel={() => (setDialog(null), setDialogError(''))}
+            onConfirm={deleteAccount}
+          >
+            <p>You'll be logged out and can't log in again. An administrator can restore your account.</p>
+            <label>
+              Re-type your password to confirm
+              {/* new-password: browsers don't autofill it, so the password really is re-typed */}
+              <input name="password" type="password" autoComplete="new-password" required data-autofocus />
+            </label>
+            {dialogError && (
+              <p className="error" role="alert">
+                {dialogError}
+              </p>
+            )}
+          </ConfirmDialog>
+        )}
+      </div>
     </section>
   )
 }

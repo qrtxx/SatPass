@@ -1,3 +1,4 @@
+import Logo from '../Logo.jsx'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../useAuth.js'
@@ -44,6 +45,7 @@ export function LoginPage() {
 
   return (
     <section className="card auth-card">
+      <Logo size={44} />
       <h2>Log in</h2>
       <form className="stack" aria-describedby={form.error ? 'login-error' : undefined} onSubmit={form.onSubmit}>
         <label>
@@ -77,6 +79,7 @@ export function RegisterPage() {
 
   return (
     <section className="card auth-card">
+      <Logo size={44} />
       <h2>Sign up</h2>
       <form className="stack" aria-describedby={form.error ? 'register-error' : 'register-rules'} onSubmit={form.onSubmit}>
         <label>

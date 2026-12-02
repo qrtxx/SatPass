@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import Catalog from '../Catalog.jsx'
 import Locations from '../Locations.jsx'
+import PageHeader from '../PageHeader.jsx'
 import Passes from '../Passes.jsx'
 import { useAppState } from '../useAppState.js'
 import { useDetails } from '../useDetails.js'
@@ -40,18 +41,24 @@ export function SatellitesPage() {
   }
 
   return (
-    <Catalog
-      selected={app.selected}
-      onToggle={app.toggleSelected}
-      onClear={app.clearSelected}
-      onPredict={predictSelected}
-      onOpen={openDetails}
-      version={app.catalogVersion}
-      query={query}
-      page={page}
-      onSearch={(q) => update({ q, page: null })}
-      onPage={(index) => update({ page: index > 0 ? index + 1 : null })}
-    />
+    <>
+      <PageHeader
+        title="Satellites"
+        description="Every satellite in the catalog. Tick up to 20 to predict their passes or show them on the globe; ☆ watches one from your location."
+      />
+      <Catalog
+        selected={app.selected}
+        onToggle={app.toggleSelected}
+        onClear={app.clearSelected}
+        onPredict={predictSelected}
+        onOpen={openDetails}
+        version={app.catalogVersion}
+        query={query}
+        page={page}
+        onSearch={(q) => update({ q, page: null })}
+        onPage={(index) => update({ page: index > 0 ? index + 1 : null })}
+      />
+    </>
   )
 }
 
@@ -59,17 +66,23 @@ export function PassesPage() {
   const app = useAppState()
   const { openDetails } = useDetails()
   return (
-    <Passes
-      key={app.observerId}
-      observer={app.observer}
-      observersLoaded={app.observersLoaded}
-      source={app.passesSource}
-      onSourceChange={app.setPassesSource}
-      selected={app.selected}
-      onOpen={openDetails}
-      autoPredict={app.autoPredict}
-      onAutoPredicted={() => app.setAutoPredict(false)}
-    />
+    <>
+      <PageHeader
+        title="Passes"
+        description="When satellites fly over your location: for its watchlist, or for the ones you ticked. Visible means you can see it with the naked eye."
+      />
+      <Passes
+        key={app.observerId}
+        observer={app.observer}
+        observersLoaded={app.observersLoaded}
+        source={app.passesSource}
+        onSourceChange={app.setPassesSource}
+        selected={app.selected}
+        onOpen={openDetails}
+        autoPredict={app.autoPredict}
+        onAutoPredicted={() => app.setAutoPredict(false)}
+      />
+    </>
   )
 }
 

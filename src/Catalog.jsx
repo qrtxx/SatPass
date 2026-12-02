@@ -93,7 +93,7 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
                         aria-label={`Select ${s.OBJECT_NAME}`}
                       />
                     </td>
-                    <td>
+                    <td className="name-cell">
                       <button className="link" onClick={() => onOpen(id)}>
                         {s.OBJECT_NAME}
                       </button>

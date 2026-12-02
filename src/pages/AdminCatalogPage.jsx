@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router'
 import { api, formatCount, formatTime } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
+import PageHeader from '../PageHeader.jsx'
 import { useAppState } from '../useAppState.js'
 
 // CelesTrak groups the API accepts; "active" is every working satellite (~17k).
@@ -23,12 +24,17 @@ export function AdminTabs() {
 // /admin/catalog: everything that changes the shared satellite catalog, which only admins may do.
 export function AdminCatalogPage() {
   return (
-    <section className="card">
-      <AdminTabs />
-      <h2>Satellite catalog</h2>
-      <OrbitData />
-      <AddSatellite />
-      <RemoveSatellite />
+    <section className="page-medium">
+      <PageHeader title="Admin" description="Users and their accounts, and the satellite catalog." actions={<AdminTabs />} />
+      <div className="card">
+        <OrbitData />
+      </div>
+      <div className="card">
+        <AddSatellite />
+      </div>
+      <div className="card">
+        <RemoveSatellite />
+      </div>
     </section>
   )
 }

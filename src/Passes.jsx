@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api, formatDuration, formatPassTime, formatTime } from './api.js'
+import { api, formatDuration, formatPassTime, formatTime, mergeWarnings } from './api.js'
 
 export default function Passes({ observer, observersLoaded, source, onSourceChange, selected, onOpen, autoPredict, onAutoPredicted }) {
   const [start, setStart] = useState('') // empty means "now"
@@ -124,7 +124,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
             {report.min_elevation_deg}° high. Times are local. Visible means you can see it with the naked eye: it's in sunlight while your
             sky is dark.
           </p>
-          {report.warnings.map((w) => (
+          {mergeWarnings(report.warnings).map((w) => (
             <p key={w} className="warning">
               {w}
             </p>
