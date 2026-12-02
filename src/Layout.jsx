@@ -65,8 +65,9 @@ export default function Layout() {
             {theme === 'dark' ? '☾' : '☀'}
           </button>
           {user && (
-            <label className="location">
-              Location
+            <label className="location" title="Your location: predictions and the globe use it">
+              <span className="sr-only">Location</span>
+              <span aria-hidden="true">⌖</span>
               <select value={app.observerId ?? ''} onChange={(e) => app.setObserverId(Number(e.target.value))}>
                 {app.observers.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -80,8 +81,12 @@ export default function Layout() {
             // Keyed by the page, so the menu closes whenever you navigate.
             <details className="user-menu" key={location.pathname}>
               <summary>
-                {user.username}
-                {user.role === 'admin' && <span className="coming-soon">admin</span>} ▾
+                <span className="avatar" aria-hidden="true">
+                  {user.username[0].toUpperCase()}
+                </span>
+                <span className="user-name">{user.username}</span>
+                {user.role === 'admin' && <span className="coming-soon">admin</span>}
+                <span aria-hidden="true">▾</span>
               </summary>
               <div className="user-menu-items">
                 <Link to="/account">Account</Link>

@@ -165,9 +165,9 @@ label > select {
 /* --- Layout --------------------------------------------------------------- */
 .topbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 12px 24px;
+  gap: 12px 20px;
   margin-bottom: 16px;
 }
 .topbar h1 {
@@ -188,7 +188,8 @@ label > select {
   flex: 1;
 }
 .tab {
-  padding: 8px 12px;
+  white-space: nowrap;
+  padding: 8px 10px;
   border-bottom: 2px solid transparent;
   color: var(--muted);
   text-decoration: none;
@@ -205,22 +206,57 @@ label > select {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  margin-left: auto;
 }
+/* The location as a pill: an icon and the select, no visible label (screen readers still hear "Location"). */
 .location {
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 0;
+  padding-left: 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.location select {
+  min-height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  max-width: 160px;
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 .user-menu {
   position: relative;
 }
 .user-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
   cursor: pointer;
   list-style: none;
-  padding: 6px 12px;
+  padding: 4px 12px 4px 6px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.user-menu summary::-webkit-details-marker {
+  display: none;
+}
+.user-menu summary .coming-soon {
+  margin-left: 0;
 }
 .user-menu-items {
   position: absolute;
@@ -239,11 +275,22 @@ label > select {
   display: none;
   margin-left: auto;
 }
-@media (max-width: 799px) {
+/* Below 960 px the links fold into Menu: brand and controls on the first row, the links open below. On phones the
+   controls get a row of their own under the brand. */
+@media (max-width: 959px) {
+  .topbar {
+    flex-wrap: wrap;
+  }
   .menu-button {
     display: inline-block;
+    order: 3;
+    margin-left: 0;
+  }
+  .topbar-right {
+    order: 2;
   }
   .nav {
+    order: 4;
     display: none;
     flex-basis: 100%;
     flex-direction: column;
@@ -995,4 +1042,20 @@ textarea {
 .globe-hover.flip-y .globe-tooltip {
   top: auto;
   bottom: 10px;
+}
+@media (max-width: 600px) {
+  .topbar-right {
+    order: 4;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .menu-button {
+    margin-left: auto;
+  }
+  .user-name {
+    display: none; /* the initial is enough on a phone */
+  }
+  .nav {
+    order: 5;
+  }
 }
