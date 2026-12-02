@@ -48,7 +48,9 @@ const isPhone = () => window.matchMedia('(max-width: 600px)').matches
 function readPanels() {
   try {
     const saved = JSON.parse(localStorage.getItem('satpass.globePanels'))
-    if (saved && typeof saved === 'object') return saved
+    // A phone has room for one panel: a layout saved on a wider screen keeps only its first open one.
+    if (saved && typeof saved === 'object')
+      return isPhone() ? Object.fromEntries(PANELS.map((p) => [p, p === PANELS.find((q) => saved[q])])) : saved
   } catch {
     // nothing saved, or storage blocked
   }
@@ -229,7 +231,7 @@ function GlobeView() {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, reduce ? 0 : ms)
   }
-  useEffect(() => recenter(0), [observer?.id, size.width > 0])
+  useEffect(() => recenter(0), [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
   // When the frame changes shape (window resized, phone rotated), keep the globe fitted and the user's zoom.
   const lastSize = useRef(null)
   useEffect(() => {
@@ -239,7 +241,7 @@ function GlobeView() {
     if (!globe || !before?.width || !size.width || (before.width === size.width && before.height === size.height)) return
     const view = globe.pointOfView()
     globe.pointOfView({ ...view, altitude: refitAltitude(view.altitude, before, size, 0.8, globe.camera().fov) }, 0)
-  }, [size]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
+  }, [size])
 
   function togglePanel(name) {
     setPanels((prev) => {

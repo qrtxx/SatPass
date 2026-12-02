@@ -69,22 +69,20 @@ function VisiblePasses({ observer }) {
   const [now, setNow] = useState(() => Date.now())
   const [reload, setReload] = useState(0)
   const nextEnd = useRef(Infinity) // when to ask again: the first pass's end, or a retry time
+  // Set when each answer arrives, so every failure (not just the first) schedules another try.
+  function askAgainAfter(passes) {
+    // no passes, or it failed: look again in 15 min
+    nextEnd.current = passes.length ? new Date(passes[0].set.time).getTime() : Date.now() + 15 * 60_000
+  }
 
   useEffect(() => {
     let current = true
-    // Set where the answer arrives, so every failure (not just the first) schedules another try.
-    const retryLater = () => (nextEnd.current = Date.now() + 15 * 60_000) // no passes, or it failed: look again in 15 min
     api(`/observers/${observer.id}/passes?hours=24&visible_only=true`).then(
-      (r) => {
-        if (!current) return
-        setReport(r)
-        setError('')
-        if (r.passes.length) nextEnd.current = new Date(r.passes[0].set.time).getTime()
-        else retryLater()
-      },
-      (e) => current && (setError(e.message), retryLater()),
+      (r) => current && (setReport(r), setError(''), askAgainAfter(r.passes)),
+      (e) => current && (setError(e.message), askAgainAfter([])),
     )
     return () => {
+      // eslint-disable-next-line react/immutability -- false positive: a cleanup flag, not render state
       current = false
     }
   }, [observer.id, observer.watchlist.length, reload])
