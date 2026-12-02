@@ -20,6 +20,7 @@ export default function Layout() {
   const { user, logout } = useAuth()
   const location = useLocation()
   const { detailsId, closeDetails } = useDetails()
+  const sideDetails = detailsId && location.pathname !== '/globe' // the globe shows them floating over itself
   const [menuOpen, setMenuOpen] = useState(false)
   const [theme, setThemeState] = useState(getTheme)
   const toggleTheme = () => {
@@ -101,11 +102,11 @@ export default function Layout() {
         </div>
       </header>
       {app.error && <p className="error">{app.error}</p>}
-      <div className={detailsId ? 'layout with-details' : 'layout'}>
+      <div className={sideDetails ? 'layout with-details' : 'layout'}>
         <main>
           <Outlet />
         </main>
-        {detailsId && (
+        {sideDetails && (
           <SatelliteDetails
             key={detailsId}
             noradId={detailsId}

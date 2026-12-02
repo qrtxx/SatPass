@@ -3,10 +3,11 @@ import GlobeGL from 'react-globe.gl'
 import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
-import { behindGlobe, nearestIndex } from './globePick.js'
+import { behindGlobe, cameraAltitude, nearestIndex } from './globePick.js'
 import { formatLat, formatLon } from './orbit.js'
 import { orbitRing, positionAt, subsolarPoint, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
+import SatelliteDetails from './SatelliteDetails.jsx'
 import { useDetails } from './useDetails.js'
 import WatchButton from './WatchButton.jsx'
 
@@ -30,7 +31,29 @@ export default function Globe() {
   return <GlobeView />
 }
 
-const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+// The globe has its own colours, the same in both site themes: it always sits on dark "space".
+const GLOBE_COLORS = {
+  orbit: '#8fb0ff99', // 60%
+  marker: '#a9c1ff',
+  place: '#ffcf5a',
+  line: '#ffcf5ab3', // 70%
+  dot: '#c2c8d6',
+}
+const placeColor = () => GLOBE_COLORS.place
+const dotColor = () => GLOBE_COLORS.dot
+
+// Which edge panels are open. Remembered; on a phone they start closed and only one is open at a time.
+const PANELS = ['layers', 'map', 'time', 'legend']
+const isPhone = () => window.matchMedia('(max-width: 600px)').matches
+function readPanels() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('satpass.globePanels'))
+    if (saved && typeof saved === 'object') return saved
+  } catch {
+    // nothing saved, or storage blocked
+  }
+  return Object.fromEntries(PANELS.map((p) => [p, !isPhone()]))
+}
 
 // Accessors live outside the component: the globe treats a new function (or a new data array) as new data and
 // rebuilds that layer, which for ~17,000 satellites is real work. Everything passed to it stays stable between
@@ -105,6 +128,10 @@ function GlobeView() {
   const [showWatched, setShowWatched] = useState(true)
   const [showLine, setShowLine] = useState(true)
   const [map, setMap] = useState(readMap)
+  const [panels, setPanels] = useState(readPanels)
+  const [listOpen, setListOpen] = useState(false)
+  const { detailsId, closeDetails } = useDetails()
+  const app = useAppState()
   const all = useAllSatellites()
   const wrapRef = useRef(null)
   const globeRef = useRef(null)
@@ -163,12 +190,40 @@ function GlobeView() {
     return () => observerBox.disconnect()
   }, [])
 
-  // Start over the chosen location, without an animated flight.
+  // Centred on the chosen location, the whole globe filling 80% of the frame's shorter side. On opening, without an
+  // animated flight; the Recenter button flies there (unless the user prefers reduced motion).
+  function recenter(ms) {
+    const globe = globeRef.current
+    if (!globe || !size.width) return
+    const altitude = cameraAltitude(size.width, size.height, 0.8, globe.camera().fov)
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, reduce ? 0 : ms)
+  }
+  useEffect(() => recenter(0), [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
+
+  function togglePanel(name) {
+    setPanels((prev) => {
+      const next = isPhone() && !prev[name] ? Object.fromEntries(PANELS.map((p) => [p, false])) : { ...prev }
+      next[name] = !prev[name]
+      try {
+        localStorage.setItem('satpass.globePanels', JSON.stringify(next))
+      } catch {
+        // storage blocked: remembered until the page is reloaded
+      }
+      return next
+    })
+  }
+
+  // Escape closes the list drawer first, then the satellite's info box.
   useEffect(() => {
-    // Further back in a tall, narrow frame (a phone), so the whole globe fits across.
-    const altitude = Math.max(2.5, (1.9 * size.height) / (size.width || 1))
-    if (size.width) globeRef.current?.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, 0)
-  }, [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (listOpen) setListOpen(false)
+      else if (detailsId) closeDetails()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [listOpen, detailsId, closeDetails])
 
   function chooseMap(next) {
     setMap(next)
@@ -215,8 +270,6 @@ function GlobeView() {
     earth.uniforms.shade.value = showLine ? 1 : 0
   }, [earth, sunTime, map, showLine, size.width])
 
-  const accent = color('--accent')
-  const warn = color('--warn')
   // Satellites are HTML markers (a dot and the name) at their real height: they always face you and hide behind
   // the globe. (The points layer would draw a column from the ground up.) Keyed by watched too, so the ★ updates.
   const satellites = located.map((p) => {
@@ -225,15 +278,15 @@ function GlobeView() {
     markerData.set(key, Object.assign(d, p.pos))
     return d
   })
-  const muted = color('--muted')
   const { latitude, longitude, name: placeName } = observer ?? {}
   const points = useMemo(() => (placeName ? [{ lat: latitude, lng: longitude, name: placeName }] : []), [latitude, longitude, placeName])
   const paths = useMemo(
-    () => [...rings.map((points) => ({ points, color: `${accent}99` })), ...(showLine ? [{ points: dayNight, color: warn }] : [])],
-    [rings, dayNight, accent, warn, showLine],
+    () => [
+      ...rings.map((points) => ({ points, color: GLOBE_COLORS.orbit })),
+      ...(showLine ? [{ points: dayNight, color: GLOBE_COLORS.line }] : []),
+    ],
+    [rings, dayNight, showLine],
   )
-  const pointColor = useCallback(() => warn, [warn])
-  const particlesColor = useCallback(() => muted, [muted])
   const particlesData = useMemo(() => (all.particles ? [all.particles] : NO_PARTICLES), [all.particles])
 
   // The all-satellites dots are a few pixels wide, so the one nearest the cursor within 16 px (24 px on touch
@@ -274,66 +327,9 @@ function GlobeView() {
   useEffect(updateHover, [all.particles]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
+  const hint = selected.size === 0 && watchlist.length === 0 && !all.on
   return (
-    <>
-      <fieldset className="globe-controls">
-        <legend className="sr-only">What the globe shows</legend>
-        <label className="check-label">
-          <input type="checkbox" checked={showTicked} onChange={(e) => setShowTicked(e.target.checked)} />
-          Ticked ({selected.size})
-        </label>
-        {observer && (
-          <label className="check-label">
-            <input type="checkbox" checked={showWatched} onChange={(e) => setShowWatched(e.target.checked)} />
-            Watched from {observer.name} ({watchlist.length})
-          </label>
-        )}
-        <label className="check-label">
-          <input type="checkbox" checked={all.on} onChange={(e) => all.setOn(e.target.checked)} />
-          All satellites
-        </label>
-        <label className="check-label">
-          <input type="checkbox" checked={showLine} onChange={(e) => setShowLine(e.target.checked)} />
-          Day and night
-        </label>
-        <span className="segmented" role="group" aria-label="Globe map">
-          {[
-            ['realtime', 'Real time'],
-            ['day', '☀ All day'],
-            ['night', '☾ All night'],
-          ].map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={map === value} onClick={() => chooseMap(value)}>
-              {label}
-            </button>
-          ))}
-        </span>
-      </fieldset>
-      <fieldset className="globe-controls sun-time">
-        <legend className="sr-only">Move the Sun in time</legend>
-        <label>
-          Day: <b>{sunTime.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</b>
-          <input type="range" min={-182} max={182} step={1} value={dayOffset} onChange={(e) => setDayOffset(Number(e.target.value))} />
-        </label>
-        <label>
-          Time: <b>{sunTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
-          <input type="range" min={-12} max={12} step={0.25} value={hourOffset} onChange={(e) => setHourOffset(Number(e.target.value))} />
-        </label>
-        <button type="button" onClick={() => (setDayOffset(0), setHourOffset(0))} disabled={!dayOffset && !hourOffset}>
-          Now
-        </button>
-        <span className="muted small">
-          {dayOffset || hourOffset
-            ? 'Day and night shown for this moment; satellites stay at the real time.'
-            : 'Day and night as they are now.'}
-        </span>
-      </fieldset>
-      {all.on && <p className="muted small">{all.status}</p>}
-      {selected.size === 0 && watchlist.length === 0 && !all.on && (
-        <p className="muted">
-          Tick satellites on the <Link to="/satellites">Satellites</Link> page, or watch some with ☆, to see them here.
-        </p>
-      )}
-      {lost > 0 && <p className="warning">{lost} can't be located (orbit data too old, or the satellite has decayed).</p>}
+    <div className="globe-stage-inner">
       <div
         className="globe-wrap"
         ref={wrapRef}
@@ -363,7 +359,7 @@ function GlobeView() {
             pointLng="lng"
             pointAltitude={0.005}
             pointRadius={0.5}
-            pointColor={pointColor}
+            pointColor={placeColor}
             pointLabel="name"
             htmlElementsData={satellites}
             htmlLat="lat"
@@ -387,63 +383,178 @@ function GlobeView() {
             particleLabel="name"
             particlesSize={3}
             particlesSizeAttenuation={false}
-            particlesColor={particlesColor}
+            particlesColor={dotColor}
           />
         )}
       </div>
-      <p className="globe-legend muted">
-        <span style={{ color: accent }}>●</span> ticked and watched (★) satellites, with their orbits
-        {all.on && (
-          <>
-            {' · '}
-            <span style={{ color: muted }}>●</span> every other satellite
-          </>
+
+      <GlobePanel title="Layers" icon="◧" place="top-left" open={panels.layers} onToggle={() => togglePanel('layers')}>
+        <label className="check-label">
+          <input type="checkbox" checked={showTicked} onChange={(e) => setShowTicked(e.target.checked)} />
+          Ticked ({selected.size})
+        </label>
+        {observer && (
+          <label className="check-label">
+            <input type="checkbox" checked={showWatched} onChange={(e) => setShowWatched(e.target.checked)} />
+            Watched from {observer.name} ({watchlist.length})
+          </label>
         )}
-        {placeName && (
-          <>
-            {' · '}
-            <span style={{ color: warn }}>●</span> {placeName}
-          </>
+        <label className="check-label">
+          <input type="checkbox" checked={all.on} onChange={(e) => all.setOn(e.target.checked)} />
+          All satellites
+        </label>
+        {all.on && <p className="muted small">{all.status}</p>}
+        <label className="check-label">
+          <input type="checkbox" checked={showLine} onChange={(e) => setShowLine(e.target.checked)} />
+          Day and night
+        </label>
+        {hint && (
+          <p className="muted small">
+            Tick satellites on the <Link to="/satellites">Satellites</Link> page, or watch some with ☆, to see them here.
+          </p>
         )}
-        {showLine && (
-          <>
-            {' · '}
-            <span style={{ color: warn }}>━</span> day/night line; the darker half of the globe is in night (in Real time, the half with
-            city lights)
-          </>
-        )}
-      </p>
-      {located.length > 0 && (
-        <div className="scroll">
-          <table>
-            <caption className="sr-only">Where the shown satellites are now</caption>
-            <thead>
-              <tr>
-                <th>Satellite</th>
-                <th>Latitude</th>
-                <th>Longitude</th>
-                <th>Altitude</th>
-              </tr>
-            </thead>
-            <tbody>
-              {located.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <button className="link" onClick={() => openDetails(p.id)}>
-                      {p.name}
-                    </button>
-                    <WatchButton noradId={p.id} name={p.name} />
-                  </td>
-                  <td className="mono">{formatLat(p.pos.lat)}</td>
-                  <td className="mono">{formatLon(p.pos.lng)}</td>
-                  <td className="mono">{Math.round(p.pos.altKm)} km</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {lost > 0 && <p className="warning small">{lost} can't be located (orbit data too old, or decayed).</p>}
+      </GlobePanel>
+
+      <GlobePanel title="Map" icon="◐" place="top-right" open={panels.map} onToggle={() => togglePanel('map')}>
+        <span className="segmented" role="group" aria-label="Globe map">
+          {[
+            ['realtime', 'Real time'],
+            ['day', '☀ All day'],
+            ['night', '☾ All night'],
+          ].map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={map === value} onClick={() => chooseMap(value)}>
+              {label}
+            </button>
+          ))}
+        </span>
+        <button type="button" onClick={() => recenter(800)}>
+          ⌖ Recenter
+        </button>
+      </GlobePanel>
+
+      <GlobePanel title="Time" icon="◷" place="bottom-center" open={panels.time} onToggle={() => togglePanel('time')}>
+        <div className="sun-time">
+          <label>
+            Day <b>{sunTime.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</b>
+            <input type="range" min={-182} max={182} step={1} value={dayOffset} onChange={(e) => setDayOffset(Number(e.target.value))} />
+          </label>
+          <label>
+            Time <b>{sunTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
+            <input type="range" min={-12} max={12} step={0.25} value={hourOffset} onChange={(e) => setHourOffset(Number(e.target.value))} />
+          </label>
+          <button type="button" onClick={() => (setDayOffset(0), setHourOffset(0))} disabled={!dayOffset && !hourOffset}>
+            Now
+          </button>
+        </div>
+        <p className="muted small">
+          {dayOffset || hourOffset
+            ? 'Day and night shown for this moment; satellites stay at the real time.'
+            : 'Day and night as they are now.'}
+        </p>
+      </GlobePanel>
+
+      <GlobePanel title="Legend" icon="ⓘ" place="bottom-left" open={panels.legend} onToggle={() => togglePanel('legend')}>
+        <ul className="globe-legend">
+          <li>
+            <span className="legend-swatch" style={{ color: GLOBE_COLORS.marker }}>●</span> ticked and watched (★) satellites, with their orbits
+          </li>
+          {all.on && (
+            <li>
+              <span className="legend-swatch" style={{ color: GLOBE_COLORS.dot }}>●</span> every other satellite
+            </li>
+          )}
+          {placeName && (
+            <li>
+              <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>●</span> {placeName}
+            </li>
+          )}
+          {showLine && (
+            <li>
+              <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>━</span> day/night line; the darker half is in night (in Real time, the half with
+              city lights)
+            </li>
+          )}
+        </ul>
+      </GlobePanel>
+
+      <button type="button" className="globe-list-button" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}>
+        ☰ List ({located.length})
+      </button>
+      {listOpen && (
+        <aside className="globe-drawer" aria-label="Where the shown satellites are now">
+          <div className="globe-drawer-head">
+            <h2>Shown satellites</h2>
+            <button type="button" aria-label="Close the list" onClick={() => setListOpen(false)}>
+              ✕
+            </button>
+          </div>
+          {located.length === 0 ? (
+            <p className="muted">No satellites shown. Tick or watch some, or turn on Layers › Ticked / Watched.</p>
+          ) : (
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Satellite</th>
+                    <th>Latitude</th>
+                    <th>Longitude</th>
+                    <th>Altitude</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {located.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <button className="link" onClick={() => openDetails(p.id)}>
+                          {p.name}
+                        </button>
+                        <WatchButton noradId={p.id} name={p.name} />
+                      </td>
+                      <td className="mono">{formatLat(p.pos.lat)}</td>
+                      <td className="mono">{formatLon(p.pos.lng)}</td>
+                      <td className="mono">{Math.round(p.pos.altKm)} km</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {detailsId && (
+        // The satellite's full information, floating over the globe instead of squeezing it.
+        <div className="globe-info">
+          <SatelliteDetails
+            key={detailsId}
+            noradId={detailsId}
+            observer={app.observer}
+            selected={app.selected}
+            onToggle={app.toggleSelected}
+            onClose={closeDetails}
+          />
         </div>
       )}
-    </>
+    </div>
+  )
+}
+
+// A control panel at one edge of the globe: its header button folds it down to an icon and a word.
+function GlobePanel({ title, icon, place, open, onToggle, children }) {
+  return (
+    <section className={`globe-panel ${place}${open ? ' open' : ''}`} aria-label={title}>
+      <button
+        type="button"
+        className="globe-panel-toggle"
+        aria-expanded={open}
+        onClick={onToggle}
+        title={open ? `Fold ${title}` : `Show ${title}`}
+      >
+        <span aria-hidden="true">{icon}</span> {title}
+      </button>
+      {open && <div className="globe-panel-body">{children}</div>}
+    </section>
   )
 }
 

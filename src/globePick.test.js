@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { behindGlobe, nearestIndex } from './globePick.js'
+import { behindGlobe, cameraAltitude, nearestIndex } from './globePick.js'
 
 test('nearestIndex picks the closest point within the radius', () => {
   const pts = [
@@ -20,4 +20,22 @@ test('behindGlobe: hidden only when the globe is between the camera and the poin
   assert.equal(behindGlobe(camera, { x: 0, y: 0, z: -110 }, 100), true) // straight behind
   assert.equal(behindGlobe(camera, { x: 0, y: 150, z: -10 }, 100), false) // beside the globe, above its edge
   assert.equal(behindGlobe(camera, { x: 0, y: 90, z: -60 }, 100), true) // just behind the edge
+})
+
+test('cameraAltitude: the globe fills 80% of the shorter side', () => {
+  // Apparent radius of a sphere (radius 1) seen from distance d with a vertical field of view f:
+  // tan(asin(1/d)) / tan(f/2) of half the frame height.
+  const filled = (alt, width, height, fov = 50) => {
+    const d = 1 + alt
+    const halfHeights = Math.tan(Math.asin(1 / d)) / Math.tan(((fov / 2) * Math.PI) / 180)
+    return (halfHeights * height) / Math.min(width, height) // diameter as a fraction of the shorter side
+  }
+  for (const [w, h] of [
+    [1440, 800], // wide desktop
+    [800, 800], // square
+    [375, 700], // phone, portrait
+  ]) {
+    assert.ok(Math.abs(filled(cameraAltitude(w, h), w, h) - 0.8) < 1e-9, `${w}×${h}`)
+  }
+  assert.ok(Math.abs(filled(cameraAltitude(1000, 600, 0.5), 1000, 600) - 0.5) < 1e-9)
 })

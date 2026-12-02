@@ -27,3 +27,10 @@ export function behindGlobe(camera, point, radius) {
   const t = (-b - Math.sqrt(disc)) / (2 * a) // where it first touches the globe, as a fraction of the way to the point
   return t > 0 && t < 1
 }
+
+// How far the camera sits (in globe radii above the surface, globe.gl's "altitude") so the globe's diameter fills
+// `fill` of the frame's shorter side: centred, whole, and as big as it comfortably gets in any window shape.
+export function cameraAltitude(width, height, fill = 0.8, fovDeg = 50) {
+  const t = ((fill * Math.min(width, height)) / height) * Math.tan(((fovDeg / 2) * Math.PI) / 180)
+  return Math.sqrt(1 + t * t) / t - 1 // the distance where the sphere's edge is seen at that angle
+}

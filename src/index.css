@@ -558,15 +558,6 @@ button.danger-solid {
 .visible-yes {
   white-space: nowrap;
 }
-.globe-wrap {
-  height: min(75vh, 720px, 110vw); /* not taller than wide on phones, so the globe isn't cropped */
-  margin: 8px 0;
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.globe-legend {
-  font-size: 0.9rem;
-}
 /* Read by screen readers, not shown. */
 .sr-only {
   position: absolute;
@@ -575,46 +566,6 @@ button.danger-solid {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-/* A satellite on the globe: a 28 px invisible click area centred on its position, the dot in the middle, the
-   name to the side. */
-.globe-sat {
-  position: relative;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--accent);
-  font-size: 0.8rem;
-  pointer-events: auto;
-  cursor: pointer;
-}
-.globe-sat:hover .globe-sat-dot {
-  transform: scale(1.4);
-}
-.globe-sat-name {
-  position: absolute;
-  left: 24px;
-  white-space: nowrap;
-  text-shadow: 0 0 3px #000;
-}
-@media (pointer: coarse) {
-  .globe-sat {
-    width: 40px;
-    height: 40px;
-  }
-  .globe-sat-name {
-    left: 32px;
-  }
-}
-.globe-sat-dot {
-  width: 11px;
-  height: 11px;
-  transition: transform 0.1s;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
 }
 /* The one-click watch star next to a satellite's name. */
 .watch-star {
@@ -632,51 +583,6 @@ button.danger-solid {
     min-width: 40px;
     min-height: 40px;
   }
-}
-.globe-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 8px 0;
-  padding: 0;
-  border: 0;
-}
-/* The all-satellites dot under the cursor: bigger and brighter, with its name. Positioned by the page over the
-   globe's canvas (its centre on the dot). */
-.globe-wrap {
-  position: relative;
-}
-.globe-hover {
-  position: absolute;
-  z-index: 1;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  color: var(--text);
-  font-size: 0.8rem;
-}
-.globe-hover-dot {
-  position: absolute;
-  left: -5px;
-  top: -5px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 8px 2px var(--accent);
-}
-.globe-hover .globe-sat-name {
-  left: 9px;
-  top: -9px;
-}
-.sun-time label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sun-time input[type='range'] {
-  width: min(220px, 50vw);
 }
 /* Tabs at the top of the admin pages, styled like the segmented buttons. */
 .admin-tabs {
@@ -721,4 +627,276 @@ textarea {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
+}
+
+/* --- The globe page ---------------------------------------------------------------------------------------
+   The globe is the page: a dark "space" stage from edge to edge under the navbar, the same in both site themes
+   (a globe can't look right on white). Controls are panels anchored around its edges, in the site's theme, frosted
+   so the stage shows through. */
+.globe-stage {
+  position: relative;
+  width: 100vw;
+  margin-left: calc(50% - 50vw); /* out of #root's centred column, to the window's edges */
+  margin-bottom: -16px; /* #root's bottom padding: no page scroll under the stage */
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 45%, #0d1a38 0%, #070d1f 55%, #03050c 100%);
+  border-top: 1px solid var(--border);
+  box-shadow: inset 0 10px 14px -12px rgb(0 0 0 / 0.7); /* a soft seam under the navbar */
+}
+.globe-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/textures/night-sky.png') center / cover;
+  opacity: 0.35;
+}
+.globe-stage-inner,
+.globe-wrap {
+  position: absolute;
+  inset: 0;
+}
+.globe-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #c2c8d6;
+}
+
+/* An edge panel: frosted, in the site theme; folds down to its header button. */
+.globe-panel {
+  position: absolute;
+  z-index: 2;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+  color: var(--text);
+}
+.globe-panel.top-left {
+  top: 12px;
+  left: 12px;
+}
+.globe-panel.top-right {
+  top: 12px;
+  right: 12px;
+}
+.globe-panel.bottom-left {
+  bottom: 12px;
+  left: 12px;
+  max-width: min(240px, calc(100vw - 24px));
+}
+.globe-panel.bottom-center {
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(460px, calc(100vw - 24px));
+}
+.globe-panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+}
+.globe-panel.open .globe-panel-toggle {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.globe-panel-body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+.globe-panel-body p {
+  margin: 0;
+}
+.globe-panel .segmented {
+  margin: 0;
+}
+.globe-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+/* The globe's colours on a small dark tile, so they read on light panels too. */
+.legend-swatch {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border-radius: 4px;
+  background: #0b1530;
+  vertical-align: middle;
+  line-height: 1;
+}
+.sun-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.sun-time label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sun-time input[type='range'] {
+  width: min(180px, 40vw);
+}
+
+/* The List button and its drawer, on the right. */
+.globe-list-button {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 12px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+}
+.globe-drawer,
+.globe-info {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: min(420px, calc(100vw - 24px));
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.45);
+  color: var(--text);
+}
+.globe-drawer {
+  padding: 12px;
+}
+.globe-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.globe-info {
+  z-index: 4; /* above the list when both are open */
+  bottom: auto;
+  max-height: calc(100% - 24px);
+}
+.globe-info .details {
+  margin: 0;
+  border: 0;
+  background: none;
+  position: static;
+}
+
+/* A satellite on the globe: a 28 px invisible click area centred on its position, the dot in the middle, the
+   name to the side. Fixed colours: it's always over dark space. */
+.globe-sat {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #a9c1ff;
+  font-size: 0.8rem;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.globe-sat:hover .globe-sat-dot {
+  transform: scale(1.4);
+}
+.globe-sat-name {
+  position: absolute;
+  left: 24px;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+}
+@media (pointer: coarse) {
+  .globe-sat {
+    width: 40px;
+    height: 40px;
+  }
+  .globe-sat-name {
+    left: 32px;
+  }
+}
+.globe-sat-dot {
+  width: 11px;
+  height: 11px;
+  transition: transform 0.1s;
+  border-radius: 50%;
+  background: #a9c1ff;
+  box-shadow: 0 0 6px #6f8fff;
+}
+/* The all-satellites dot under the cursor: bigger and brighter, with its name. Positioned by the page over the
+   globe's canvas (its centre on the dot). */
+.globe-hover {
+  position: absolute;
+  z-index: 1;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  color: #e6e9ef;
+  font-size: 0.8rem;
+}
+.globe-hover-dot {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 8px 2px #6f8fff;
+}
+.globe-hover .globe-sat-name {
+  left: 9px;
+  top: -9px;
+}
+
+/* Phones: panels start folded around the edges; the time bar and drawers span the width. */
+@media (max-width: 600px) {
+  .globe-panel.bottom-center {
+    left: 12px;
+    right: 12px;
+    transform: none;
+    max-width: none;
+    bottom: 64px; /* above the List button */
+  }
+  .globe-panel.bottom-left {
+    bottom: 12px;
+  }
+  .globe-drawer,
+  .globe-info {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .globe-sat-dot {
+    transition: none;
+  }
 }
