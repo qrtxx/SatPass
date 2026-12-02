@@ -54,8 +54,12 @@ Nothing secret is committed: the database password lives only in Render's dashbo
    ```
 
    The migrations create the tables, the sample satellites and the `admin` user; `set-password` gives `admin` a
-   password (choose a new one, not your local one); `load-places` fills the place search (a few minutes). The last
+   password (choose a new one, not your local one); `load-places` fills the place search (a minute or two). The last
    line points this window back at your local database.
+
+   If `backend/data/geonames/allCountries.zip` exists, `load-places` loads the whole world (5.2 million places,
+   about 1.15 GB), more than Neon's free 0.5 GB. Rename that file first (e.g. to `allCountries.zip.off`) so it loads
+   the small set instead: Kazakhstan plus towns of 1,000+ people worldwide. Rename it back afterwards.
 
 ## 2. Backend on Render
 
