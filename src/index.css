@@ -505,7 +505,7 @@ td.check {
 
 /* --- Confirmation dialogs ------------------------------------------------------ */
 .dialog {
-  max-width: min(440px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px)); /* the same for every dialog, see .dialog-buttons */
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -523,6 +523,11 @@ td.check {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+/* Equal halves of the same-width dialog: on the second confirmation, which swaps the buttons, each one lands
+   exactly where the other was, so a double click can't hit "confirm" twice. */
+.dialog-buttons button {
+  flex: 1 1 0;
 }
 button.danger-solid {
   background: var(--danger);

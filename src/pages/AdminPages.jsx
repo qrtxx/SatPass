@@ -257,7 +257,8 @@ export function AdminUserPage() {
               </p>
               <label>
                 Re-type your password to confirm
-                <input name="password" type="password" autoComplete="current-password" required data-autofocus />
+                {/* new-password: browsers don't autofill it, so the admin really re-types their password */}
+                <input name="password" type="password" autoComplete="new-password" required data-autofocus />
               </label>
               {dialogError && (
                 <p className="error" role="alert">
