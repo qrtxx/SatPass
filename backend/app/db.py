@@ -9,10 +9,21 @@ from fastapi import Depends
 from sqlalchemy import MetaData, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+
+def with_psycopg(url: str) -> str:
+    """Hosts like Neon and Render hand out postgresql:// (or postgres://) URLs, which SQLAlchemy would open with
+    psycopg2. Only psycopg 3 is installed, so name it."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url.removeprefix(prefix)
+    return url
+
+
 load_dotenv()  # reads backend/.env; real environment variables win
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL is not set. Copy .env.example to .env and fill it in.")
+DATABASE_URL = with_psycopg(DATABASE_URL)
 
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(engine)

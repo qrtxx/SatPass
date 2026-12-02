@@ -1,0 +1,21 @@
+# Render Blueprint: the FastAPI backend. The database is on Neon and the React site on Vercel (see DEPLOY.md).
+services:
+  - type: web
+    name: satpass-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Migrations run on every start: they do nothing when the database is already current.
+    # (The free plan has no pre-deploy command.)
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /docs # / redirects there
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DATABASE_URL # Neon's connection string, pasted in the dashboard; never committed
+        sync: false
+      - key: JWT_SECRET # Render generates a random 256-bit value once
+        generateValue: true
+      - key: JWT_EXPIRE_MINUTES
+        value: 60

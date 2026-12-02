@@ -18,6 +18,11 @@ A **React** (Vite, react-router) UI in [`src/`](src/) uses that API. Every page 
 
 Errors from the API, such as validation errors or a duplicate name, are shown on the page.
 
+## Online
+
+Deployed with the database on Neon, the API on Render and the site on Vercel: see [DEPLOY.md](DEPLOY.md) for the
+setup, the environment variables and how the pieces connect.
+
 ## How to run (Windows)
 
 ### 1. Install the prerequisites
