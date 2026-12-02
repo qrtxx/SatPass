@@ -10,9 +10,12 @@ export function GlobePage() {
   useLayoutEffect(() => {
     const measure = () => setTop(ref.current.getBoundingClientRect().top + window.scrollY)
     measure()
-    // Again whenever the navbar changes height: it wraps with the window, and grows once the user's locations load.
+    // Again whenever what's above changes height: the navbar wraps with the window and grows once the user's
+    // locations load, and an error can appear under it (that grows the page, which this sees).
     const header = new ResizeObserver(measure)
-    header.observe(document.querySelector('.topbar'))
+    const topbar = document.querySelector('.topbar')
+    header.observe(topbar)
+    header.observe(topbar.parentElement)
     window.addEventListener('resize', measure)
     return () => (header.disconnect(), window.removeEventListener('resize', measure))
   }, [])

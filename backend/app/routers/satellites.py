@@ -1,8 +1,9 @@
+import hashlib
 import json
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
 
 from app.db import DbSession
 from app.dependencies import require_admin
@@ -46,14 +47,23 @@ def list_satellites(
     "/elements",
     summary="Every satellite's orbital elements, compact (for drawing all satellites on the globe)",
     description="`{\"fields\": [...], \"rows\": [[...], ...]}`: one array per satellite, in the order of `fields`. "
-    "Gzip-compressed when the client accepts it.",
-    responses={200: {"content": {"application/json": {"example": {"fields": ["NORAD_CAT_ID", "OBJECT_NAME", "EPOCH", "…"], "rows": [[25544, "ISS (ZARYA)", "2026-11-04T21:15:15.204960Z", "…"]]}}}}},
+    "Gzip-compressed when the client accepts it. Has an `ETag`: sent back in `If-None-Match`, an unchanged "
+    "catalog answers 304 with no body.",
+    responses={
+        200: {"content": {"application/json": {"example": {"fields": ["NORAD_CAT_ID", "OBJECT_NAME", "EPOCH", "…"], "rows": [[25544, "ISS (ZARYA)", "2026-11-04T21:15:15.204960Z", "…"]]}}}},
+        304: {"description": "Not modified: the copy the client has is current"},
+    },
 )
-def all_elements(db: DbSession):
+def all_elements(db: DbSession, if_none_match: Annotated[str | None, Header(include_in_schema=False)] = None):
     # Plain json.dumps: FastAPI's encoder is slow for ~17,000 rows, and the data is already plain values.
-    # Cacheable for an hour: orbit data changes at most every 2 hours per group, and it's about 1 MB gzipped.
-    headers = {"Cache-Control": "public, max-age=3600"}
-    return Response(content=json.dumps(service.all_elements(db)), media_type="application/json", headers=headers)
+    body = json.dumps(service.all_elements(db)).encode()
+    # no-cache: the browser keeps its copy but asks each time. An unchanged catalog costs a 304 instead of ~1 MB
+    # gzipped, and an admin's update shows up at once (a fixed max-age kept old data for up to an hour).
+    etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+    headers = {"Cache-Control": "no-cache", "ETag": etag}
+    if if_none_match == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 @router.post(

@@ -196,6 +196,7 @@ function AddSatellite() {
 function RemoveSatellite() {
   const [search, setSearch] = useState('')
   const [results, setResults] = useState([])
+  const [searched, setSearched] = useState('') // the search the results are for
   const [target, setTarget] = useState(null)
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -208,8 +209,8 @@ function RemoveSatellite() {
     if (!q) return
     let current = true
     api(`/satellites?${new URLSearchParams({ search: q, limit: 10 })}`).then(
-      (list) => current && setResults(list),
-      (e) => current && setError(e.message),
+      (list) => current && (setResults(list), setSearched(q), setError('')),
+      (e) => current && (setResults([]), setSearched(''), setError(e.message)),
     )
     return () => {
       current = false
@@ -240,6 +241,16 @@ function RemoveSatellite() {
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={60} />
       </label>
       {message && <p className="notice">{message}</p>}
+      {error && step === 0 && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {search.trim() && search.trim() === searched && results.length === 0 && (
+        <p className="muted" role="status">
+          No satellite matches “{searched}”.
+        </p>
+      )}
       {search.trim() && results.length > 0 && (
         <ul className="plain-list">
           {results.map((s) => (

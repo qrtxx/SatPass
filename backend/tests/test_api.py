@@ -263,5 +263,13 @@ def test_elements_route_does_not_shadow_ids():
     assert client.get("/satellites/25544").status_code == 200
 
 
-def test_elements_can_be_cached_for_an_hour():
-    assert client.get("/satellites/elements").headers.get("cache-control") == "public, max-age=3600"
+def test_elements_are_revalidated_with_an_etag():
+    first = client.get("/satellites/elements")
+    assert first.headers["cache-control"] == "no-cache"
+    etag = first.headers["etag"]
+    unchanged = client.get("/satellites/elements", headers={"If-None-Match": etag})
+    assert unchanged.status_code == 304 and unchanged.content == b""
+    # A change to the catalog (here an admin deleting a satellite) shows up at once, not up to an hour later.
+    client.delete("/satellites/25544")
+    changed = client.get("/satellites/elements", headers={"If-None-Match": etag})
+    assert changed.status_code == 200 and changed.headers["etag"] != etag

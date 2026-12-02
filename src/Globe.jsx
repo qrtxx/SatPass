@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import GlobeGL from 'react-globe.gl'
 import * as THREE from 'three'
 import { Link } from 'react-router'
@@ -256,16 +256,29 @@ function GlobeView() {
     })
   }
 
-  // Escape closes the list drawer first, then the satellite's info box.
+  // Escape closes the satellite's info box first (it lies on top of the list), then the list drawer.
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return
-      if (listOpen) setListOpen(false)
-      else if (detailsId) closeDetails()
+      if (detailsId) closeDetails()
+      else if (listOpen) setListOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [listOpen, detailsId, closeDetails])
+
+  // Closing the info box puts focus back where it was opened from (a name in the list, say), not on <body>.
+  // A layout effect: it must see the focus before the info box moves it to its own heading.
+  const opener = useRef(null)
+  useLayoutEffect(() => {
+    if (detailsId) {
+      opener.current ??= document.activeElement
+      return
+    }
+    const from = opener.current
+    opener.current = null
+    if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true })
+  }, [detailsId])
 
   function chooseMap(next) {
     setMap(next)
@@ -406,6 +419,10 @@ function GlobeView() {
     setHovered(dotAt(at.x, at.y))
   }
   useEffect(updateHover, [all.particles]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A marker's tooltip follows it as it moves each second, under a still cursor too.
+  useEffect(() => {
+    if (hovered?.marker) updateHover()
+  }, [now]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
   const hint = selected.size === 0 && watchlist.length === 0 && !all.on
