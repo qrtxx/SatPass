@@ -113,10 +113,6 @@ export default function Layout() {
             selected={app.selected}
             onToggle={app.toggleSelected}
             onClose={closeDetails}
-            onDeleted={(id) => {
-              app.satelliteDeleted(id)
-              closeDetails()
-            }}
           />
         )}
       </div>

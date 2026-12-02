@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, formatCount, formatTime } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
+import { AdminTabs } from './AdminCatalogPage.jsx'
 import { useAuth } from '../useAuth.js'
 
 // /admin: the numbers at a glance, then every user. Click a user for their page.
@@ -32,6 +33,7 @@ export function AdminPage() {
 
   return (
     <section className="card">
+      <AdminTabs />
       <h2>Admin dashboard</h2>
       {error && <p className="error">{error}</p>}
       {stats && (
@@ -50,33 +52,6 @@ export function AdminPage() {
               </div>
             ))}
           </div>
-          <h3>Orbit data imports</h3>
-          {stats.imports.length === 0 ? (
-            <p className="muted">No imports yet. Use Update orbit data on the Satellites page.</p>
-          ) : (
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Group</th>
-                    <th>Last import</th>
-                    <th>Added</th>
-                    <th>Updated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.imports.map((i) => (
-                    <tr key={i.group_name}>
-                      <td>{i.group_name}</td>
-                      <td className="mono">{formatTime(i.fetched_at)}</td>
-                      <td className="mono">{formatCount(i.added)}</td>
-                      <td className="mono">{formatCount(i.updated)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </>
       )}
 

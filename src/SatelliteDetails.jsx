@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, daysSince, formatDuration, formatPassTime, formatTime, MAX_SELECTED } from './api.js'
 import { formatLat, formatLon, orbitShape } from './orbit.js'
-import { useAuth } from './useAuth.js'
 import WatchButton from './WatchButton.jsx'
 
 const REFRESH_MS = 5000
 
-export default function SatelliteDetails({ noradId, observer, selected, onToggle, onClose, onDeleted }) {
+export default function SatelliteDetails({ noradId, observer, selected, onToggle, onClose }) {
   const [sat, setSat] = useState(null)
   const [error, setError] = useState('')
   const [position, setPosition] = useState(null)
   const [positionError, setPositionError] = useState('')
   const [report, setReport] = useState(null)
   const [passesError, setPassesError] = useState('')
-  const [actionError, setActionError] = useState('')
   const observerId = observer?.id
-  const { user } = useAuth()
   const panelRef = useRef(null)
   const headingRef = useRef(null)
 
@@ -65,22 +62,6 @@ export default function SatelliteDetails({ noradId, observer, selected, onToggle
   }, [noradId, observerId])
 
   const isSelected = selected.has(noradId)
-
-  async function run(action) {
-    setActionError('')
-    try {
-      await action()
-    } catch (e) {
-      setActionError(e.message)
-    }
-  }
-
-  const remove = () =>
-    confirm(`Delete ${sat.OBJECT_NAME}? It is also removed from every watchlist.`) &&
-    run(async () => {
-      await api(`/satellites/${noradId}`, { method: 'DELETE' })
-      onDeleted(noradId)
-    })
 
   const shape = sat && orbitShape(sat)
 
@@ -135,13 +116,7 @@ export default function SatelliteDetails({ noradId, observer, selected, onToggle
               Selected for passes
             </label>
             <WatchButton noradId={noradId} name={sat.OBJECT_NAME} label />
-            {user?.role === 'admin' && (
-              <button className="danger" onClick={remove}>
-                Delete
-              </button>
-            )}
           </div>
-          {actionError && <p className="error">{actionError}</p>}
 
           <h3>Next passes over {observer?.name ?? 'your location'} (24 h)</h3>
           {!observer && <p className="muted">Add a location in My locations to see passes.</p>}

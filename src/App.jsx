@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router'
 import { AuthProvider, RequireAdmin, RequireAuth } from './auth.jsx'
 import Layout from './Layout.jsx'
+import { AdminCatalogPage } from './pages/AdminCatalogPage.jsx'
 import { AdminPage, AdminUserPage } from './pages/AdminPages.jsx'
 import { AccountPage } from './pages/AccountPage.jsx'
 import { GlobePage } from './pages/GlobePage.jsx'
@@ -50,6 +51,14 @@ export default function App() {
               element={
                 <RequireAdmin>
                   <AdminPage />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="admin/catalog"
+              element={
+                <RequireAdmin>
+                  <AdminCatalogPage />
                 </RequireAdmin>
               }
             />

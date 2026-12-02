@@ -85,6 +85,7 @@ export function AppStateProvider({ children }) {
     setAutoPredict,
     catalogVersion,
     satelliteDeleted,
+    catalogChanged: () => setCatalogVersion((v) => v + 1), // e.g. an admin added a satellite
     catalogSearch,
     setCatalogSearch,
   }

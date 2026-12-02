@@ -673,3 +673,47 @@ button.danger-solid {
 .sun-time input[type='range'] {
   width: min(220px, 50vw);
 }
+/* Tabs at the top of the admin pages, styled like the segmented buttons. */
+.admin-tabs {
+  margin-bottom: 12px;
+}
+.admin-tabs a {
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+.admin-tabs a:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.admin-tabs a:last-child {
+  border-radius: 0 6px 6px 0;
+  margin-left: -1px;
+}
+.admin-tabs a.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.plain-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+textarea {
+  width: 100%;
+  font: inherit;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}

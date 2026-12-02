@@ -6,12 +6,13 @@ The backend is a REST API built with **FastAPI**, **PostgreSQL**, **SQLAlchemy**
 
 A **React** (Vite, react-router) UI in [`src/`](src/) uses that API. Every page has its own URL:
 - **`/` (Tonight):** the next passes you can see with the naked eye from your chosen location, for the satellites it watches, with a countdown to the first one. A pass is visible when the satellite is in sunlight while your sky is dark.
-- **`/satellites`:** browse and search the whole catalog page by page, tick up to 20 satellites and press **Predict passes**, watch or unwatch any satellite with its ☆/★ in one click, and update orbit data from CelesTrak. The search and page are in the URL (`/satellites?q=starlink&page=3`).
+- **`/satellites`:** browse and search the whole catalog page by page, tick up to 20 satellites and press **Predict passes**, and watch or unwatch any satellite with its ☆/★ in one click. The search and page are in the URL (`/satellites?q=starlink&page=3`).
 - **Satellite details:** click a satellite's name on any page to see its orbit, where it is now (refreshed every 5 seconds), its next passes over your location, and Watch and Delete buttons. The details have their own link, for example `?sat=25544`.
 - **`/passes`:** predict for the ticked satellites or for the location's watchlist, over a chosen time window. Each pass says whether it's visible to the naked eye, and **Visible only** hides the rest.
 - **`/locations`:** your locations. Add one by searching a town or village, by using your current location, or by typing coordinates. Elevation is filled in from the place, or estimated from the nearest one.
 - **`/login`, `/register`:** accounts. Passes and locations need one; browsing satellites doesn't.
 - **`/admin`** (admins only): user and catalog counts, the last orbit-data imports, and every user. Each user has a page (`/admin/users/:id`) with their profile, role, locations, and Delete/Restore buttons. Changing a role asks you to re-type your own password; deleting an account asks twice, with the buttons swapped on the second dialog. Deleting is a soft delete: the account can't log in but its data stays, and **Show deleted accounts** on `/admin` lists it so it can be restored.
+- **`/admin/catalog`** (admins only): update orbit data from CelesTrak per group (with the 2-hour limit shown), add a satellite by pasting a CelesTrak record, and delete satellites.
 - **`/account`:** your details, and changing your email or password (each asks for your current password). You can also delete your own account: it asks twice, and an admin can restore it.
 - **`/globe`:** a 3D globe with satellites moving live, their orbits, your location and the day/night line (the edge between the half of Earth in daylight and the half in night). Checkboxes choose what's shown: the ticked satellites, the ones watched from your location, all satellites, and day and night. **Real time** shows the daytime map where the Sun is up and the city-lights night map where it's down; **All day** / **All night** show one map with the night half darkened (separate from the site's light/dark theme). The **Day** and **Time** sliders move the Sun up to half a year and 12 hours either way, and day and night move with it (**Now** goes back). Click a satellite for its details; hovering near one of the small dots highlights it, and clicking opens it. A table under the globe lists the same positions as text, with a ☆ to watch each one. **Show all satellites** adds every satellite in the catalog as a dot (about 17,000 with the `active` group), computed in a background worker every 2 seconds. The globe (three.js, about 600 kB compressed) is only downloaded when you open this page.
 
@@ -130,7 +131,7 @@ Open **http://localhost:5173**. Browsing satellites works without an account. To
 
 ### 9. Load live orbit data
 
-The sample data is a snapshot from 4 Nov 2026, so predictions from "now" are inaccurate or skipped. To get current data, log in as **admin**, open **Satellites**, choose a group and press **Update orbit data** (only admins see it):
+The sample data is a snapshot from 4 Nov 2026, so predictions from "now" are inaccurate or skipped. To get current data, log in as **admin**, open **Admin › Catalog** and press **Update** next to a group:
 
 - `stations`: the ISS, the Chinese station and a few others. Takes a few seconds.
 - `active`: every working satellite (about 17,000). The download takes about a minute.

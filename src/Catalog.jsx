@@ -1,20 +1,13 @@
 import { useEffect, useState } from 'react'
-import { api, apiPage, daysSince, formatCount, MAX_SELECTED } from './api.js'
-import { useAuth } from './useAuth.js'
+import { apiPage, daysSince, formatCount, MAX_SELECTED } from './api.js'
 import WatchButton from './WatchButton.jsx'
 
 const PAGE = 50
-// CelesTrak groups the API accepts; "active" is every working satellite (~17k).
-const GROUPS = ['stations', 'visual', 'active', 'weather', 'science', 'gps-ops', 'galileo', 'starlink']
 
 // query, page (0-based), onSearch and onPage come from the page, which keeps them in the URL.
 export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen, version, query, page, onSearch, onPage }) {
   const [result, setResult] = useState(null) // { items, total }
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const [group, setGroup] = useState('stations')
-  const [importing, setImporting] = useState(false)
-  const [reloads, setReloads] = useState(0)
 
   useEffect(() => {
     let current = true
@@ -27,28 +20,8 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
     return () => {
       current = false // ignore answers to an older search or page
     }
-  }, [query, page, version, reloads])
+  }, [query, page, version])
 
-  async function importGroup(event) {
-    event.preventDefault()
-    setImporting(true)
-    setError('')
-    setMessage('')
-    try {
-      const r = await api('/satellites/import', { method: 'POST', body: { group } })
-      setMessage(
-        `Updated '${r.group}' from CelesTrak: ${formatCount(r.added)} added, ${formatCount(r.updated)} updated, ` +
-          `${formatCount(r.unchanged)} unchanged, ${formatCount(r.skipped)} skipped.`,
-      )
-      setReloads((n) => n + 1)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setImporting(false)
-    }
-  }
-
-  const isAdmin = useAuth().user?.role === 'admin' // only admins may change the catalog
   const full = selected.size >= MAX_SELECTED
   const from = page * PAGE + 1
   const to = result ? Math.min((page + 1) * PAGE, result.total) : 0
@@ -72,19 +45,6 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
           </label>
           <button>Search</button>
         </form>
-{isAdmin && (
-        <form className="row" onSubmit={importGroup}>
-          <label>
-            Satellite group
-            <select value={group} onChange={(e) => setGroup(e.target.value)}>
-              {GROUPS.map((g) => (
-                <option key={g}>{g}</option>
-              ))}
-            </select>
-          </label>
-          <button disabled={importing}>{importing ? 'Downloading… this can take a minute' : 'Update orbit data'}</button>
-        </form>
-        )}
       </div>
 
       <div className="selection-bar" aria-live="polite">
@@ -100,11 +60,10 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
         </button>
       </div>
 
-      {message && <p className="notice">{message}</p>}
       {error && <p className="error">{error}</p>}
 
       {result && result.total === 0 ? (
-        <p className="empty">{query ? `No satellites match “${query}”.` : 'The catalog is empty. Update orbit data to load satellites.'}</p>
+        <p className="empty">{query ? `No satellites match “${query}”.` : 'The catalog is empty. An administrator can load satellites on the Admin › Catalog page.'}</p>
       ) : (
         <div className="scroll">
           <table>
