@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatCountdown } from './api.js'
+import { formatCountdown, mergeWarnings } from './api.js'
 
 test('formatCountdown', () => {
   assert.equal(formatCountdown(0), 'now')
@@ -8,4 +8,22 @@ test('formatCountdown', () => {
   assert.equal(formatCountdown(4 * 60_000), 'in 4 min')
   assert.equal(formatCountdown((2 * 60 + 14) * 60_000), 'in 2 h 14 min')
   assert.equal(formatCountdown(30_000), 'in 1 min') // rounds up, so never "in 0 min"
+})
+
+test('mergeWarnings folds the per-satellite stale-data warnings into one', () => {
+  assert.deepEqual(
+    mergeWarnings([
+      'CSS (TIANHE): orbit data is 26 days old, times may be off by a minute or more',
+      'ISS (ZARYA): orbit data is 27 days old, times may be off by a minute or more',
+      'OLD SAT: orbit data is 40 days old, skipped',
+    ]),
+    [
+      'Orbit data is 26–27 days old for 2 satellites (CSS (TIANHE), ISS (ZARYA)); times may be off by a minute or more.',
+      'OLD SAT: orbit data is 40 days old, skipped',
+    ],
+  )
+  assert.deepEqual(mergeWarnings(['ISS (ZARYA): orbit data is 26 days old, times may be off by a minute or more']), [
+    'ISS (ZARYA): orbit data is 26 days old, times may be off by a minute or more',
+  ]) // one alone stays as it is
+  assert.deepEqual(mergeWarnings([]), [])
 })

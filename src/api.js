@@ -87,3 +87,17 @@ export function formatCountdown(ms) {
 }
 export const daysSince = (iso) => (Date.now() - new Date(iso).getTime()) / 86_400_000
 export const formatCount = (n) => n.toLocaleString()
+
+// The passes API warns once per satellite when its orbit data is a bit old; with several satellites that's a wall
+// of near-identical lines, so they become one. Other warnings (e.g. "skipped") stay as they are.
+const STALE = /^(.*): orbit data is (\d+) days old, times may be off by a minute or more$/
+export function mergeWarnings(warnings) {
+  const stale = warnings.map((w) => w.match(STALE)).filter(Boolean)
+  if (stale.length < 2) return warnings
+  const days = stale.map((m) => Number(m[2]))
+  const [lo, hi] = [Math.min(...days), Math.max(...days)]
+  const merged =
+    `Orbit data is ${lo === hi ? lo : `${lo}–${hi}`} days old for ${stale.length} satellites (${stale.map((m) => m[1]).join(', ')}); ` +
+    'times may be off by a minute or more.'
+  return [merged, ...warnings.filter((w) => !STALE.test(w))]
+}

@@ -51,12 +51,16 @@ h3 {
   margin: 0;
   line-height: 1.2;
 }
+/* Type scale: page titles, section titles, then body text; hierarchy through size and grey, not colour. */
 h2 {
-  font-size: 1.2rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 h3 {
-  font-size: 1rem;
-  margin: 16px 0 8px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 28px 0 10px;
 }
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -73,23 +77,38 @@ select {
   font: inherit;
   color: inherit;
 }
-input,
+input:not([type='checkbox']):not([type='radio']):not([type='range']),
 select {
+  min-height: 40px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px 8px;
+  border-radius: 8px;
+  padding: 8px 10px;
 }
 button,
 .button {
   display: inline-block;
   background: var(--surface);
+  min-height: 40px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px 12px;
+  border-radius: 8px;
+  padding: 8px 14px;
   cursor: pointer;
   color: var(--text);
   text-decoration: none;
+  line-height: 1.2;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+}
+/* A quiet button: no border until hovered (toolbars, secondary actions). */
+button.ghost {
+  border-color: transparent;
+  background: transparent;
 }
 button:hover:not(:disabled),
 .button:hover {
@@ -112,6 +131,7 @@ button.danger {
   color: var(--danger);
 }
 button.link {
+  min-height: 0;
   background: none;
   border: none;
   padding: 0;
@@ -368,9 +388,16 @@ td {
   border-bottom: 1px solid var(--border);
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--muted);
+  white-space: nowrap;
+}
+/* Numbers, times and short codes never wrap mid-value ("25.8 / days old"); the table scrolls instead. */
+td.mono {
+  white-space: nowrap;
 }
 tbody tr:hover {
   background: var(--accent-soft);
@@ -445,6 +472,30 @@ td.check {
 }
 .notice {
   color: var(--text);
+  background: var(--accent-soft);
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+/* --- Page structure ---------------------------------------------------------------------------------------- */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+.page-description {
+  margin: 6px 0 0;
+  max-width: 65ch;
+  line-height: 1.5;
+}
+/* Content widths: forms stay readable, tables use the room. */
+.page-narrow {
+  max-width: 640px;
+}
+.page-medium {
+  max-width: 1100px;
 }
 .empty {
   color: var(--muted);
@@ -545,7 +596,8 @@ button.danger-solid {
   input:not([type='checkbox']):not([type='radio']),
   select,
   a.button,
-  summary {
+  summary,
+  button.link {
     min-height: 40px;
   }
 }
