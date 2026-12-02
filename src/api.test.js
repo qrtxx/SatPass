@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatCountdown, mergeWarnings } from './api.js'
+import { formatCountdown, mergeWarnings, parseSatelliteRecord } from './api.js'
 
 test('formatCountdown', () => {
   assert.equal(formatCountdown(0), 'now')
@@ -26,4 +26,12 @@ test('mergeWarnings folds the per-satellite stale-data warnings into one', () =>
     'ISS (ZARYA): orbit data is 26 days old, times may be off by a minute or more',
   ]) // one alone stays as it is
   assert.deepEqual(mergeWarnings([]), [])
+})
+
+test("parseSatelliteRecord accepts one record, or CelesTrak's one-element array", () => {
+  const rec = { OBJECT_NAME: 'ISS (ZARYA)', NORAD_CAT_ID: 25544 }
+  assert.deepEqual(parseSatelliteRecord(JSON.stringify(rec)), rec)
+  assert.deepEqual(parseSatelliteRecord(JSON.stringify([rec])), rec) // what CelesTrak's JSON format looks like
+  assert.throws(() => parseSatelliteRecord('not json'), /isn't valid JSON/)
+  assert.throws(() => parseSatelliteRecord(JSON.stringify([rec, rec])), /one satellite at a time/)
 })

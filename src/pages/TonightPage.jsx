@@ -68,12 +68,21 @@ function VisiblePasses({ observer }) {
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
   const [reload, setReload] = useState(0)
+  const nextEnd = useRef(Infinity) // when to ask again: the first pass's end, or a retry time
 
   useEffect(() => {
     let current = true
+    // Set where the answer arrives, so every failure (not just the first) schedules another try.
+    const retryLater = () => (nextEnd.current = Date.now() + 15 * 60_000) // no passes, or it failed: look again in 15 min
     api(`/observers/${observer.id}/passes?hours=24&visible_only=true`).then(
-      (r) => current && (setReport(r), setError('')),
-      (e) => current && setError(e.message),
+      (r) => {
+        if (!current) return
+        setReport(r)
+        setError('')
+        if (r.passes.length) nextEnd.current = new Date(r.passes[0].set.time).getTime()
+        else retryLater()
+      },
+      (e) => current && (setError(e.message), retryLater()),
     )
     return () => {
       current = false
@@ -81,13 +90,6 @@ function VisiblePasses({ observer }) {
   }, [observer.id, observer.watchlist.length, reload])
 
   const next = report?.passes[0]
-  const nextEnd = useRef(Infinity)
-  useEffect(() => {
-    if (next) nextEnd.current = new Date(next.set.time).getTime()
-    else if (report || error)
-      nextEnd.current = Date.now() + 15 * 60_000 // no passes, or it failed: look again in 15 min
-    else nextEnd.current = Infinity // still loading
-  }, [next, report, error])
 
   // Every 30 s: move the countdown on, and once the first pass is over, ask again for the next ones.
   useEffect(() => {

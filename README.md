@@ -7,7 +7,7 @@ The backend is a REST API built with **FastAPI**, **PostgreSQL**, **SQLAlchemy**
 A **React** (Vite, react-router) UI in [`src/`](src/) uses that API. Every page has its own URL:
 - **`/` (Tonight):** the next passes you can see with the naked eye from your chosen location, for the satellites it watches, with a countdown to the first one. A pass is visible when the satellite is in sunlight while your sky is dark.
 - **`/satellites`:** browse and search the whole catalog page by page, tick up to 20 satellites and press **Predict passes**, and watch or unwatch any satellite with its ☆/★ in one click. The search and page are in the URL (`/satellites?q=starlink&page=3`).
-- **Satellite details:** click a satellite's name on any page to see its orbit, where it is now (refreshed every 5 seconds), its next passes over your location, and Watch and Delete buttons. The details have their own link, for example `?sat=25544`.
+- **Satellite details:** click a satellite's name on any page to see its orbit, where it is now (refreshed every 5 seconds), its next passes over your location, and a Watch button. The details have their own link, for example `?sat=25544`.
 - **`/passes`:** predict for the ticked satellites or for the location's watchlist, over a chosen time window. Each pass says whether it's visible to the naked eye, and **Visible only** hides the rest.
 - **`/locations`:** your locations. Add one by searching a town or village, by using your current location, or by typing coordinates. Elevation is filled in from the place, or estimated from the nearest one.
 - **`/login`, `/register`:** accounts. Passes and locations need one; browsing satellites doesn't.

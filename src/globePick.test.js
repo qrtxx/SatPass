@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { behindGlobe, cameraAltitude, nearestIndex } from './globePick.js'
+import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './globePick.js'
 
 test('nearestIndex picks the closest point within the radius', () => {
   const pts = [
@@ -38,4 +38,14 @@ test('cameraAltitude: the globe fills 80% of the shorter side', () => {
     assert.ok(Math.abs(filled(cameraAltitude(w, h), w, h) - 0.8) < 1e-9, `${w}×${h}`)
   }
   assert.ok(Math.abs(filled(cameraAltitude(1000, 600, 0.5), 1000, 600) - 0.5) < 1e-9)
+})
+
+test("refitAltitude keeps the globe fitted (and the user's zoom) when the frame changes shape", () => {
+  const landscape = { width: 844, height: 290 }
+  const portrait = { width: 390, height: 694 }
+  const fitL = cameraAltitude(844, 290)
+  const fitP = cameraAltitude(390, 694)
+  assert.ok(Math.abs(refitAltitude(fitL, landscape, portrait) - fitP) < 1e-9) // fitted stays fitted
+  const zoomed = (1 + fitL) / 2 - 1 // the user zoomed in to half the distance
+  assert.ok(Math.abs(1 + refitAltitude(zoomed, landscape, portrait) - (1 + fitP) / 2) < 1e-9) // still half
 })

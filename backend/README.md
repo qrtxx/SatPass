@@ -101,7 +101,7 @@ tests/                  pytest: orbit math, every endpoint, database constraints
 | `GET /auth/me`, `PATCH /auth/me/email`, `PUT /auth/me/password`, `POST /auth/me/delete` | 401 | ✅ | ✅ |
 | `GET /satellites`, `/satellites/{id}`, `/satellites/{id}/position`, `/satellites/elements` | ✅ | ✅ | ✅ |
 | `POST /satellites`, `PATCH`/`DELETE /satellites/{id}`, `POST /satellites/import` | 401 | 403 `admin_only` | ✅ |
-| `GET /observers` | 401 | own only | own only (other users' are on `/admin/users/{id}`) |
+| `GET /observers` | 401 | own only | own only (admins see only how many locations a user has) |
 | `POST /observers` | 401 | ✅ (owner = you) | ✅ (owner = you) |
 | `GET`/`PATCH`/`DELETE /observers/{id}`, `…/watchlist`, `…/passes` (also with `norad_id`) | 401 | own ✅, others 403 `not_owner` | own ✅, others 403 `not_owner` (privacy) |
 | `GET /places`, `GET /places/nearest` | ✅ | ✅ | ✅ |

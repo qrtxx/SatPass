@@ -34,3 +34,11 @@ export function cameraAltitude(width, height, fill = 0.8, fovDeg = 50) {
   const t = ((fill * Math.min(width, height)) / height) * Math.tan(((fovDeg / 2) * Math.PI) / 180)
   return Math.sqrt(1 + t * t) / t - 1 // the distance where the sphere's edge is seen at that angle
 }
+
+// When the frame changes shape (a resized window, a rotated phone), keep the globe fitted: scale the camera's
+// distance by how much the fitted distance changed, so a user's own zoom is kept in proportion.
+export function refitAltitude(altitude, before, after, fill = 0.8, fovDeg = 50) {
+  const fitBefore = 1 + cameraAltitude(before.width, before.height, fill, fovDeg)
+  const fitAfter = 1 + cameraAltitude(after.width, after.height, fill, fovDeg)
+  return (1 + altitude) * (fitAfter / fitBefore) - 1
+}

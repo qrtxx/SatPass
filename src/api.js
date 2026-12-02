@@ -101,3 +101,19 @@ export function mergeWarnings(warnings) {
     'times may be off by a minute or more.'
   return [merged, ...warnings.filter((w) => !STALE.test(w))]
 }
+
+// The admin's "Add a satellite" box: one OMM record, as an object or as CelesTrak's JSON format gives it, a
+// one-element array.
+export function parseSatelliteRecord(text) {
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch {
+    throw new Error("That isn't valid JSON. Paste one record from CelesTrak's JSON (OMM) format.")
+  }
+  if (Array.isArray(data)) {
+    if (data.length !== 1) throw new Error('Paste one satellite at a time (the list has ' + data.length + ').')
+    return data[0]
+  }
+  return data
+}

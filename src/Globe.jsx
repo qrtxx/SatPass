@@ -3,7 +3,7 @@ import GlobeGL from 'react-globe.gl'
 import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
-import { behindGlobe, cameraAltitude, nearestIndex } from './globePick.js'
+import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './globePick.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
@@ -105,7 +105,7 @@ function makeEarthMaterial() {
         vec3 view = normalize(cameraPosition - vWorld);
         float facing = dot(n, sun);                                  // 1 under the Sun, 0 on the line, -1 opposite
         float lit = clamp(facing, 0.0, 1.0);
-        float dark = smoothstep(0.05, -0.15, facing);                // the Sun below the horizon (city lights on)
+        float dark = 1.0 - smoothstep(-0.15, 0.05, facing);                // the Sun below the horizon (city lights on)
         float twilight = smoothstep(-0.12, 0.02, facing) * (1.0 - smoothstep(0.02, 0.2, facing));
         vec3 day = texture2D(dayMap, vUv).rgb;
         vec3 night = texture2D(nightMap, vUv).rgb;
@@ -145,7 +145,14 @@ function GlobeView() {
   const [showLine, setShowLine] = useState(true)
   const [map, setMap] = useState(readMap)
   const [panels, setPanels] = useState(readPanels)
-  const [listOpen, setListOpen] = useState(false)
+  const [listOpen, setListOpenState] = useState(false)
+  const listButton = useRef(null)
+  const setListOpen = (value) =>
+    setListOpenState((was) => {
+      const next = typeof value === 'function' ? value(was) : value
+      if (was && !next) setTimeout(() => listButton.current?.focus()) // back where the user was, not lost on <body>
+      return next
+    })
   const { detailsId, closeDetails } = useDetails()
   const app = useAppState()
   const all = useAllSatellites()
@@ -222,7 +229,17 @@ function GlobeView() {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, reduce ? 0 : ms)
   }
-  useEffect(() => recenter(0), [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
+  useEffect(() => recenter(0), [observer?.id, size.width > 0])
+  // When the frame changes shape (window resized, phone rotated), keep the globe fitted and the user's zoom.
+  const lastSize = useRef(null)
+  useEffect(() => {
+    const globe = globeRef.current
+    const before = lastSize.current
+    lastSize.current = size
+    if (!globe || !before?.width || !size.width || (before.width === size.width && before.height === size.height)) return
+    const view = globe.pointOfView()
+    globe.pointOfView({ ...view, altitude: refitAltitude(view.altitude, before, size, 0.8, globe.camera().fov) }, 0)
+  }, [size]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
 
   function togglePanel(name) {
     setPanels((prev) => {
@@ -365,7 +382,8 @@ function GlobeView() {
   // Hover: at most once per animation frame, and again when the dots move (every 2 s) under a still cursor.
   const frame = useRef(0)
   function hover(event) {
-    pointer.current = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null
+    // Not while a button is held (dragging the globe): measuring 17,000 dots every frame would stutter the drag.
+    pointer.current = event.pointerType === 'mouse' && event.buttons === 0 ? { x: event.clientX, y: event.clientY } : null
     if (!frame.current) frame.current = requestAnimationFrame(updateHover)
   }
   function updateHover() {
@@ -524,6 +542,7 @@ function GlobeView() {
               max={23.75}
               step={0.25}
               value={hoursOf(sunTime)}
+              aria-valuetext={sunTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               onChange={(e) => setFixedSun(sunTimeFrom(dateInputValue(sunTime), Number(e.target.value)))}
             />
           </label>
@@ -578,7 +597,7 @@ function GlobeView() {
         </ul>
       </GlobePanel>
 
-      <button type="button" className="globe-list-button" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}>
+      <button ref={listButton} type="button" className="globe-list-button" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}>
         ☰ List ({located.length})
       </button>
       {listOpen && (

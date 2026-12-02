@@ -117,7 +117,7 @@ def predict_passes(
     visible_only: bool = False,
 ) -> PassReport:
     """Passes of the given satellites (any, watched or not), or of the observer's watchlist when none are given.
-    The observer must be the user's own (or the user an admin); the satellites can be any."""
+    The observer must be the user's own (admins included); the satellites can be any."""
     obs = get_observer(db, user, observer_id)
     if norad_ids:
         satellites = [get_satellite(db, norad_id) for norad_id in dict.fromkeys(norad_ids)]

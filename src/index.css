@@ -777,7 +777,7 @@ textarea {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  background: color-mix(in srgb, var(--surface) 94%, transparent); /* 94%: muted text stays above 4.5:1 */
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
@@ -875,7 +875,7 @@ textarea {
   z-index: 2;
   right: 12px;
   bottom: 12px;
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  background: color-mix(in srgb, var(--surface) 94%, transparent); /* 94%: muted text stays above 4.5:1 */
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
@@ -1053,7 +1053,13 @@ textarea {
     margin-left: auto;
   }
   .user-name {
-    display: none; /* the initial is enough on a phone */
+    /* only the initial shows on a phone; the name stays for screen readers */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .nav {
     order: 5;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router'
-import { api, formatCount, formatTime } from '../api.js'
+import { api, formatCount, formatTime, parseSatelliteRecord } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 import PageHeader from '../PageHeader.jsx'
 import { useAppState } from '../useAppState.js'
@@ -150,9 +150,9 @@ function AddSatellite() {
     setMessage('')
     let body
     try {
-      body = JSON.parse(text)
-    } catch {
-      setError("That isn't valid JSON. Paste one record from CelesTrak's JSON (OMM) format.")
+      body = parseSatelliteRecord(text) // CelesTrak wraps even one record in [ … ]
+    } catch (e) {
+      setError(e.message)
       return
     }
     setBusy(true)
