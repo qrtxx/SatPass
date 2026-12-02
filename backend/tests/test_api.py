@@ -261,3 +261,7 @@ def test_elements_is_gzipped():
 
 def test_elements_route_does_not_shadow_ids():
     assert client.get("/satellites/25544").status_code == 200
+
+
+def test_elements_can_be_cached_for_an_hour():
+    assert client.get("/satellites/elements").headers.get("cache-control") == "public, max-age=3600"

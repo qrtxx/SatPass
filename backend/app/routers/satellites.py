@@ -51,7 +51,9 @@ def list_satellites(
 )
 def all_elements(db: DbSession):
     # Plain json.dumps: FastAPI's encoder is slow for ~17,000 rows, and the data is already plain values.
-    return Response(content=json.dumps(service.all_elements(db)), media_type="application/json")
+    # Cacheable for an hour: orbit data changes at most every 2 hours per group, and it's about 1 MB gzipped.
+    headers = {"Cache-Control": "public, max-age=3600"}
+    return Response(content=json.dumps(service.all_elements(db)), media_type="application/json", headers=headers)
 
 
 @router.post(

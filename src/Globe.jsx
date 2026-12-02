@@ -192,16 +192,19 @@ function GlobeView() {
       requested.current.add(id)
       api(`/satellites/${id}`).then(
         (sat) => setRecords((prev) => new Map(prev).set(id, { sat, satrec: toSatrec(sat) })),
-        () => {}, // a deleted satellite: it just isn't drawn
+        () => requested.current.delete(id), // not drawn for now; asked again when the selection next changes
       )
     }
   }, [wantedIds])
 
-  // Positions every second, rings and the day/night line every minute; paused while the tab is hidden.
+  // Positions every second, rings and the day/night line every minute; paused while the tab is hidden, and brought
+  // up to date at once when it's shown again (rings drawn hours ago would sit off their satellites).
   useEffect(() => {
     const tick = setInterval(() => document.visibilityState === 'visible' && setNow(Date.now()), 1000)
     const ring = setInterval(() => document.visibilityState === 'visible' && setRingTime(Date.now()), 60_000)
-    return () => (clearInterval(tick), clearInterval(ring))
+    const back = () => document.visibilityState === 'visible' && (setNow(Date.now()), setRingTime(Date.now()))
+    document.addEventListener('visibilitychange', back)
+    return () => (clearInterval(tick), clearInterval(ring), document.removeEventListener('visibilitychange', back))
   }, [])
 
   useEffect(() => {
@@ -317,6 +320,11 @@ function GlobeView() {
     markerData.set(key, Object.assign(d, p.pos))
     return d
   })
+  if (markerData.size > satellites.length) {
+    // forget markers no longer shown (unticked, unwatched, a changed ★), so the map doesn't grow forever
+    const keep = new Set(satellites)
+    for (const [key, d] of markerData) if (!keep.has(d)) markerData.delete(key)
+  }
   const { latitude, longitude, name: placeName } = observer ?? {}
   const points = useMemo(() => (placeName ? [{ lat: latitude, lng: longitude, name: placeName }] : []), [latitude, longitude, placeName])
   const paths = useMemo(
@@ -687,6 +695,7 @@ function useAllSatellites() {
         setPositions(msg.data)
       }
     }
+    worker.onerror = (e) => setError(e.message || "Couldn't compute the satellites' positions")
     worker.postMessage({ type: 'load', fields: elements.fields, rows: elements.rows })
     const timer = setInterval(tick, 2000)
     return () => {
@@ -723,7 +732,9 @@ function useAllSatellites() {
     },
     [byId, elements],
   )
-  return { on, setOn, particles: on ? particles : null, status, lookup }
+  // Turning it on is a new try: an old failure shouldn't stay on screen.
+  const turn = useCallback((value) => (value && setError(''), setOn(value)), [])
+  return { on, setOn: turn, particles: on ? particles : null, status, lookup }
 }
 
 // The glance-at-it card next to a hovered satellite: what it is and where; the click opens everything.

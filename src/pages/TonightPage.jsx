@@ -79,8 +79,11 @@ function VisiblePasses({ observer }) {
   const next = report?.passes[0]
   const nextEnd = useRef(Infinity)
   useEffect(() => {
-    nextEnd.current = next ? new Date(next.set.time).getTime() : Infinity
-  }, [next])
+    if (next) nextEnd.current = new Date(next.set.time).getTime()
+    else if (report || error)
+      nextEnd.current = Date.now() + 15 * 60_000 // no passes, or it failed: look again in 15 min
+    else nextEnd.current = Infinity // still loading
+  }, [next, report, error])
 
   // Every 30 s: move the countdown on, and once the first pass is over, ask again for the next ones.
   useEffect(() => {
