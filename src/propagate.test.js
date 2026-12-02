@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { orbitShape } from './orbit.js'
-import { orbitRing, positionAt, propagateAll, rowsToSatrecs, subsolarPoint, terminator, toSatrec } from './propagate.js'
+import { dateInputValue, hoursOf, orbitRing, positionAt, propagateAll, rowsToSatrecs, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
 
 const iss = JSON.parse(readFileSync(new URL('./data/sample-gp.json', import.meta.url))).find((s) => s.NORAD_CAT_ID === 25544)
 const T0 = new Date('2026-11-05T00:00:00Z')
@@ -74,3 +74,11 @@ test('propagateAll matches positionAt and marks failures with NaN', () => {
   assert.ok(Number.isNaN(out[3]) && Number.isNaN(out[4]) && Number.isNaN(out[5]))
 })
 
+
+test('sunTimeFrom builds the local moment the Time panel shows, and reads back', () => {
+  const t = sunTimeFrom('2026-06-21', 14.5)
+  assert.deepEqual([t.getFullYear(), t.getMonth(), t.getDate(), t.getHours(), t.getMinutes()], [2026, 5, 21, 14, 30])
+  assert.equal(dateInputValue(t), '2026-06-21')
+  assert.equal(hoursOf(t), 14.5)
+  assert.equal(hoursOf(sunTimeFrom('2026-12-31', 23.75)), 23.75)
+})

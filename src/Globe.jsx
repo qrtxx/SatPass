@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
 import { behindGlobe, cameraAltitude, nearestIndex } from './globePick.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
-import { orbitRing, positionAt, subsolarPoint, terminator, toSatrec } from './propagate.js'
+import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
 import SatelliteDetails from './SatelliteDetails.jsx'
 import { useDetails } from './useDetails.js'
@@ -63,9 +63,10 @@ const showWhenFacing = (el, visible) => (el.style.visibility = visible ? 'visibl
 const NO_PARTICLES = []
 
 // The Earth's surface, drawn by our own material so it can show day and night together:
-//   mode 0 "Real time": the daytime map where the Sun is up, the city-lights night map where it's down, blended
-//                       across a soft twilight band;
+//   mode 0 "Real time": the daytime map lit by the Sun's angle (low sun = darker, a warm twilight band, a glint on
+//                       water), and the city-lights night map where the Sun is below the horizon;
 //   mode 1 "All day" / 2 "All night": one map everywhere, with the night half darkened when `shade` is on.
+// A blue haze along the edge is brighter on the day side, like the atmosphere seen from space.
 // Computed per pixel on the graphics card from the direction of the Sun (world coordinates, like getCoords()).
 const MODES = { realtime: 0, day: 1, night: 2 }
 function makeEarthMaterial() {
@@ -74,6 +75,7 @@ function makeEarthMaterial() {
     uniforms: {
       dayMap: { value: loader.load('/textures/earth-day.jpg') },
       nightMap: { value: loader.load('/textures/earth-night.jpg') },
+      waterMap: { value: loader.load('/textures/earth-water.png') }, // white = water
       sun: { value: new THREE.Vector3(1, 0, 0) },
       mode: { value: 0 },
       shade: { value: 1 },
@@ -81,27 +83,41 @@ function makeEarthMaterial() {
     vertexShader: `
       varying vec2 vUv;
       varying vec3 vNormal;
+      varying vec3 vWorld;
       void main() {
         vUv = uv;
         vNormal = normalize((modelMatrix * vec4(position, 0.0)).xyz); // world space: the globe mesh is rotated
+        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
       uniform sampler2D dayMap;
       uniform sampler2D nightMap;
+      uniform sampler2D waterMap;
       uniform vec3 sun;
       uniform int mode;
       uniform float shade;
       varying vec2 vUv;
       varying vec3 vNormal;
+      varying vec3 vWorld;
       void main() {
-        float facing = dot(normalize(vNormal), sun);   // 1 under the Sun, -1 opposite, 0 on the day/night line
-        float daylight = smoothstep(-0.08, 0.08, facing);
+        vec3 n = normalize(vNormal);
+        vec3 view = normalize(cameraPosition - vWorld);
+        float facing = dot(n, sun);                                  // 1 under the Sun, 0 on the line, -1 opposite
+        float lit = clamp(facing, 0.0, 1.0);
+        float dark = smoothstep(0.05, -0.15, facing);                // the Sun below the horizon (city lights on)
+        float twilight = smoothstep(-0.12, 0.02, facing) * (1.0 - smoothstep(0.02, 0.2, facing));
         vec3 day = texture2D(dayMap, vUv).rgb;
         vec3 night = texture2D(nightMap, vUv).rgb;
+        float water = texture2D(waterMap, vUv).r;
+        float glint = pow(max(dot(reflect(-sun, n), view), 0.0), 30.0) * 0.35 * water * step(0.0, facing);
+        vec3 sunlit = day * (0.18 + 0.82 * lit) + glint + vec3(1.0, 0.55, 0.3) * twilight * 0.18;
         vec3 color;
-        if (mode == 0) color = mix(night, day, daylight);
-        else color = (mode == 1 ? day : night) * mix(1.0 - 0.55 * shade, 1.0, daylight);
+        if (mode == 0) color = mix(sunlit, night * 1.15, dark);
+        else if (mode == 1) color = mix(day, day * (0.25 + 0.75 * smoothstep(-0.08, 0.15, facing)), shade);
+        else color = night * mix(1.0 - 0.55 * shade, 1.0, smoothstep(-0.08, 0.08, facing));
+        float rim = pow(1.0 - max(dot(n, view), 0.0), 3.0);
+        color += vec3(0.35, 0.55, 1.0) * rim * (0.12 + 0.5 * lit);    // atmosphere haze, brighter on the day side
         gl_FragColor = vec4(color, 1.0);
       }`,
   })
@@ -257,15 +273,31 @@ function GlobeView() {
     () => shown.map((r) => orbitRing(r.satrec, new Date(ringTime))).filter((ring) => ring.length > 1),
     [shownKey, ringTime], // eslint-disable-line react-hooks/exhaustive-deps
   )
-  // The Sun's time: now, moved by the Day and Time sliders (the satellites always stay at the real time: their
-  // orbit data can't be pushed months forward).
-  const [dayOffset, setDayOffset] = useState(0)
-  const [hourOffset, setHourOffset] = useState(0)
-  const sunTime = useMemo(() => new Date(ringTime + dayOffset * 86_400_000 + hourOffset * 3_600_000), [ringTime, dayOffset, hourOffset])
+  // The Sun's time: now, or a moment chosen in the Time panel, or one that ▶ moves an hour a second. Only day and
+  // night follow it: the satellites always stay at the real time (their orbit data can't be pushed months away).
+  const [fixedSun, setFixedSun] = useState(null) // a Date, or null for "now"
+  const [playing, setPlaying] = useState(false)
+  const sunTime = useMemo(() => fixedSun ?? new Date(ringTime), [fixedSun, ringTime])
+  const reduceMotion = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, [])
+  useEffect(() => {
+    if (!playing) return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') setFixedSun((t) => new Date((t ?? new Date()).getTime() + 3_600_000))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [playing])
   const dayNight = useMemo(() => terminator(sunTime).map((p) => ({ ...p, altKm: (3 * EARTH_KM) / 1000 })), [sunTime])
 
   const [earth] = useState(makeEarthMaterial)
-  useEffect(() => () => (earth.dispose(), earth.uniforms.dayMap.value.dispose(), earth.uniforms.nightMap.value.dispose()), [earth])
+  useEffect(
+    () => () => (
+      earth.dispose(),
+      earth.uniforms.dayMap.value.dispose(),
+      earth.uniforms.nightMap.value.dispose(),
+      earth.uniforms.waterMap.value.dispose()
+    ),
+    [earth],
+  )
   useEffect(() => {
     const globe = globeRef.current
     if (!globe || !size.width) return
@@ -460,24 +492,47 @@ function GlobeView() {
       </GlobePanel>
 
       <GlobePanel title="Time" icon="◷" place="bottom-center" open={panels.time} onToggle={() => togglePanel('time')}>
+        <p className="sun-label">
+          {fixedSun ? 'Sun at ' : 'Sun now: '}
+          <b>
+            {sunTime.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })},{' '}
+            {sunTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </b>
+        </p>
         <div className="sun-time">
           <label>
-            Day <b>{sunTime.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</b>
-            <input type="range" min={-182} max={182} step={1} value={dayOffset} onChange={(e) => setDayOffset(Number(e.target.value))} />
+            <span className="sr-only">Date</span>
+            <input
+              type="date"
+              value={dateInputValue(sunTime)}
+              onChange={(e) => e.target.value && setFixedSun(sunTimeFrom(e.target.value, hoursOf(sunTime)))}
+            />
           </label>
-          <label>
-            Time <b>{sunTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
-            <input type="range" min={-12} max={12} step={0.25} value={hourOffset} onChange={(e) => setHourOffset(Number(e.target.value))} />
+          <label className="sun-slider">
+            <span className="sr-only">Time of day</span>
+            <input
+              type="range"
+              min={0}
+              max={23.75}
+              step={0.25}
+              value={hoursOf(sunTime)}
+              onChange={(e) => setFixedSun(sunTimeFrom(dateInputValue(sunTime), Number(e.target.value)))}
+            />
           </label>
-          <button type="button" onClick={() => (setDayOffset(0), setHourOffset(0))} disabled={!dayOffset && !hourOffset}>
+          <button
+            type="button"
+            onClick={() => setPlaying((p) => !p)}
+            disabled={reduceMotion}
+            aria-pressed={playing}
+            title={reduceMotion ? 'Playback is off because your system asks for reduced motion' : 'Run time at an hour a second'}
+          >
+            {playing ? '⏸ Pause' : '▶ Play'}
+          </button>
+          <button type="button" onClick={() => (setFixedSun(null), setPlaying(false))} disabled={!fixedSun}>
             Now
           </button>
         </div>
-        <p className="muted small">
-          {dayOffset || hourOffset
-            ? 'Day and night shown for this moment; satellites stay at the real time.'
-            : 'Day and night as they are now.'}
-        </p>
+        <p className="muted small">Only day and night follow this time; the satellites stay at the real time.</p>
       </GlobePanel>
 
       <GlobePanel title="Legend" icon="ⓘ" place="bottom-left" open={panels.legend} onToggle={() => togglePanel('legend')}>

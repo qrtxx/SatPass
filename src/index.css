@@ -760,8 +760,14 @@ textarea {
   align-items: center;
   gap: 8px;
 }
+.sun-time .sun-slider {
+  flex: 1 1 140px;
+}
 .sun-time input[type='range'] {
-  width: min(180px, 40vw);
+  width: 100%;
+}
+.sun-label {
+  font-size: 0.9rem;
 }
 
 /* The List button and its drawer, on the right. */

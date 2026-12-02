@@ -91,3 +91,12 @@ export function propagateAll(satrecs, date) {
   })
   return out
 }
+
+// The Time panel works in the viewer's local date and time: a date input ('YYYY-MM-DD') plus hours (14.5 = 14:30).
+export function sunTimeFrom(dateValue, hours) {
+  const [y, m, d] = dateValue.split('-').map(Number)
+  return new Date(y, m - 1, d, Math.floor(hours), Math.round((hours % 1) * 60))
+}
+export const dateInputValue = (date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+export const hoursOf = (date) => date.getHours() + date.getMinutes() / 60
