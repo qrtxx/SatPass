@@ -117,15 +117,6 @@ export function AdminUserPage() {
     load()
   }, [load])
 
-  async function run(action) {
-    setError('')
-    try {
-      await action()
-    } catch (e) {
-      setError(e.message)
-    }
-  }
-
   function openDialog(next) {
     setDialog(next)
     setDialogError('')
@@ -177,13 +168,6 @@ export function AdminUserPage() {
       await load()
     })
 
-  const deleteLocation = (o) =>
-    confirm(`Delete ${user.username}'s location "${o.name}"?`) &&
-    run(async () => {
-      await api(`/observers/${o.id}`, { method: 'DELETE' })
-      await load()
-    })
-
   return (
     <section className="card">
       <p>
@@ -205,6 +189,8 @@ export function AdminUserPage() {
             <dd>{user.email}</dd>
             <dt>Joined</dt>
             <dd className="mono">{formatTime(user.created_at)}</dd>
+            <dt>Locations</dt>
+            <dd className="mono">{user.location_count}</dd>
             <dt>User id</dt>
             <dd className="mono">{user.id}</dd>
             {user.deleted_at && (
@@ -306,7 +292,7 @@ export function AdminUserPage() {
               <p>
                 <b>{user.username}</b>
                 {user.id === me.id && ' (that is you)'} will be deleted.
-                {user.locations.length > 0 && ` Their ${user.locations.length} location${user.locations.length === 1 ? ' is' : 's are'} kept.`} An
+                {user.location_count > 0 && ` Their ${user.location_count} location${user.location_count === 1 ? ' is' : 's are'} kept.`} An
                 admin can restore the account later.
               </p>
               {dialogError && (
@@ -317,41 +303,6 @@ export function AdminUserPage() {
             </ConfirmDialog>
           )}
 
-          <h3>Locations ({user.locations.length})</h3>
-          {user.locations.length === 0 ? (
-            <p className="muted">No locations yet.</p>
-          ) : (
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Latitude</th>
-                    <th>Longitude</th>
-                    <th>Elevation</th>
-                    <th>Watching</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {user.locations.map((o) => (
-                    <tr key={o.id}>
-                      <td>{o.name}</td>
-                      <td className="mono">{o.latitude}</td>
-                      <td className="mono">{o.longitude}</td>
-                      <td className="mono">{o.elevation_m} m</td>
-                      <td className="mono">{o.watchlist.length}</td>
-                      <td className="actions">
-                        <button className="danger" onClick={() => deleteLocation(o)}>
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </>
       )}
     </section>

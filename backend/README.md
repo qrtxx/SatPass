@@ -103,7 +103,7 @@ tests/                  pytest: orbit math, every endpoint, database constraints
 | `POST /satellites`, `PATCH`/`DELETE /satellites/{id}`, `POST /satellites/import` | 401 | 403 `admin_only` | ✅ |
 | `GET /observers` | 401 | own only | own only (other users' are on `/admin/users/{id}`) |
 | `POST /observers` | 401 | ✅ (owner = you) | ✅ (owner = you) |
-| `GET`/`PATCH`/`DELETE /observers/{id}`, `…/watchlist`, `…/passes` (also with `norad_id`) | 401 | own ✅, others 403 `not_owner` | ✅ any |
+| `GET`/`PATCH`/`DELETE /observers/{id}`, `…/watchlist`, `…/passes` (also with `norad_id`) | 401 | own ✅, others 403 `not_owner` | own ✅, others 403 `not_owner` (privacy) |
 | `GET /places`, `GET /places/nearest` | ✅ | ✅ | ✅ |
 | `GET /admin/stats`, `GET /admin/users`, `GET`/`PATCH`/`DELETE /admin/users/{id}`, `POST /admin/users/{id}/restore` | 401 | 403 `admin_only` | ✅ |
 
@@ -139,7 +139,7 @@ All admin-only:
 |---|---|
 | `GET /admin/stats` | Counts of active users, active admins, deleted accounts, satellites and places, plus the last import of each CelesTrak group |
 | `GET /admin/users?search=&include_deleted=` | Every active user with their number of locations; `search` matches username or email; `include_deleted=true` lists deleted accounts too |
-| `GET /admin/users/{id}` | One user (deleted ones too) with their locations |
+| `GET /admin/users/{id}` | One user (deleted ones too) with their number of locations (`location_count`); admins never see users' locations |
 | `PATCH /admin/users/{id}` `{"role": "admin" or "user", "password": "…"}` | Change the role. `password` is the acting admin's **own** password, re-typed to confirm; wrong → 403 `wrong_password` (not 401, so the admin isn't logged out) |
 | `DELETE /admin/users/{id}` | Delete the account (**soft delete**): `deleted_at` is set, the row and their locations stay. Already deleted → 409 `already_deleted` |
 | `POST /admin/users/{id}/restore` | Undo a delete; the user logs in again with their old password. Not deleted → 409 `not_deleted` |
@@ -205,7 +205,7 @@ Reset to the seed data first (`alembic downgrade base`, then `alembic upgrade he
 | 38 | `GET /places?search=a` | 422 (at least 2 characters) |
 | 39 | `GET /places/nearest?latitude=43.21&longitude=76.90` | 200, the nearest place (Almaty) with `distance_km` |
 | 40 | As alice: `GET /admin/users` | 403 `admin_only` |
-| 41 | As admin: `GET /admin/users`, then `GET /admin/users/{alice's id}` | 200, users with `location_count`; alice with her locations |
+| 41 | As admin: `GET /admin/users`, then `GET /admin/users/{alice's id}` | 200, users with `location_count`; alice with `location_count`, no locations |
 | 42 | As admin, the only admin: `PATCH /admin/users/1` `{"role": "user", "password": "<your password>"}` | 409 `last_admin`; with a wrong password: 403 `wrong_password` |
 | 43 | As admin: `DELETE /admin/users/{alice's id}`, then log in as alice | 204; login 401. `GET /admin/users?include_deleted=true` shows her with `deleted_at` |
 | 44 | As admin: `POST /admin/users/{alice's id}/restore`, then log in as alice | 200 with `deleted_at` null; login 200 |

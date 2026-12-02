@@ -292,7 +292,7 @@ class AdminUser(User):
 
 class AdminUserDetail(User):
     deleted_at: datetime | None
-    locations: list[Observer]
+    location_count: int = Field(description="How many locations the user has; admins never see the locations themselves")
 
 
 class RoleUpdate(BaseModel):

@@ -27,12 +27,8 @@ def _check_name_free(db: Session, owner_id: int, name: str, own_id: int | None =
         raise Conflict("observer_exists", f"An observer named '{clash.name}' already exists")
 
 
-def is_admin(user: UserModel) -> bool:
-    return user.role == "admin"
-
-
 def list_observers(db: Session, user: UserModel) -> list[ObserverModel]:
-    """The user's own locations, admins included; admins see other users' locations on the admin user page."""
+    """The user's own locations, for admins too (they only ever see a count of other users' locations)."""
     return list(db.scalars(select(ObserverModel).where(ObserverModel.owner_id == user.id).order_by(ObserverModel.id)))
 
 
@@ -41,7 +37,8 @@ def get_observer(db: Session, user: UserModel, observer_id: int) -> ObserverMode
     obs = db.get(ObserverModel, observer_id)
     if obs is None:
         raise NotFound("observer_not_found", f"No observer with id {observer_id}")
-    if obs.owner_id != user.id and not is_admin(user):
+    # Admins too: a saved location is usually someone's home, and no admin task needs it (privacy).
+    if obs.owner_id != user.id:
         raise Forbidden("not_owner", "This location belongs to another user")
     return obs
 
@@ -60,7 +57,7 @@ def update_observer(db: Session, user: UserModel, observer_id: int, patch: Obser
     if not changes:
         raise RuleViolation("empty_update", "Send at least one field to change")
     if "name" in changes:
-        _check_name_free(db, obs.owner_id, changes["name"], own_id=observer_id)  # the owner's names, even when an admin edits
+        _check_name_free(db, obs.owner_id, changes["name"], own_id=observer_id)
     for field, value in changes.items():
         setattr(obs, field, value)
     db.commit()

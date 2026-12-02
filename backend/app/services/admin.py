@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import Conflict, Forbidden, NotFound
 from app.models import CatalogImportModel, ObserverModel, PlaceModel, SatelliteModel, UserModel
-from app.schemas import AdminStats, AdminUser, AdminUserDetail, ImportSummary, Observer
+from app.schemas import AdminStats, AdminUser, AdminUserDetail, ImportSummary
 from app.security import verify_password
 
 ACTIVE = UserModel.deleted_at.is_(None)
@@ -62,7 +62,8 @@ def get_user(db: Session, user_id: int) -> UserModel:
 
 def user_detail(db: Session, user_id: int) -> AdminUserDetail:
     user = get_user(db, user_id)
-    return AdminUserDetail(**_user_fields(user), locations=[Observer.model_validate(o) for o in user.observers])
+    count = _count(db, select(ObserverModel.id).where(ObserverModel.owner_id == user.id))
+    return AdminUserDetail(**_user_fields(user), location_count=count)
 
 
 def _check_not_last_admin(db: Session, user: UserModel) -> None:
