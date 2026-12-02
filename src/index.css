@@ -657,6 +657,9 @@ textarea {
   position: absolute;
   inset: 0;
 }
+.globe-wrap {
+  z-index: 0; /* its own layer: the globe's marker labels stay under the panels and the info box */
+}
 .globe-loading {
   position: absolute;
   inset: 0;
@@ -871,10 +874,6 @@ textarea {
   background: #fff;
   box-shadow: 0 0 8px 2px #6f8fff;
 }
-.globe-hover .globe-sat-name {
-  left: 9px;
-  top: -9px;
-}
 
 /* Phones: panels start folded around the edges; the time bar and drawers span the width. */
 @media (max-width: 600px) {
@@ -894,9 +893,48 @@ textarea {
     right: 12px;
     width: auto;
   }
+  /* a bottom sheet: the selected satellite stays in view above it */
+  .globe-info {
+    top: auto;
+    bottom: 12px;
+    max-height: 60%;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .globe-sat-dot {
     transition: none;
   }
+}
+/* The hover card next to a satellite on the globe (dark, like the globe it sits on). */
+.globe-tooltip {
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+  padding: 8px 10px;
+  border: 1px solid #2a3550;
+  border-radius: 8px;
+  background: rgb(10 16 34 / 0.92);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  color: #e6e9ef;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.globe-tooltip .muted {
+  color: #98a2b4;
+}
+/* The satellite whose info box is open: a ring around its dot. */
+.globe-sat.selected .globe-sat-dot {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+.globe-hover.flip-x .globe-tooltip {
+  left: auto;
+  right: 14px;
+}
+.globe-hover.flip-y .globe-tooltip {
+  top: auto;
+  bottom: 10px;
 }

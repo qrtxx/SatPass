@@ -13,3 +13,14 @@ export function orbitShape(sat) {
 
 export const formatLat = (deg) => `${Math.abs(deg).toFixed(2)}° ${deg >= 0 ? 'N' : 'S'}`
 export const formatLon = (deg) => `${Math.abs(deg).toFixed(2)}° ${deg >= 0 ? 'E' : 'W'}`
+
+// The kind of orbit, from the elements: LEO (low, up to 2,000 km), GEO (geostationary: one turn a day, round),
+// HEO (highly elliptical, e.g. Molniya), otherwise MEO (medium, e.g. GPS).
+export function orbitClass(sat) {
+  const { apogeeKm } = orbitShape(sat)
+  const periodMin = 1440 / sat.MEAN_MOTION
+  if (sat.ECCENTRICITY >= 0.25) return 'HEO'
+  if (apogeeKm < 2000) return 'LEO'
+  if (Math.abs(periodMin - 1436) <= 30 && sat.ECCENTRICITY < 0.01) return 'GEO'
+  return 'MEO'
+}

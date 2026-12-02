@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
 import { behindGlobe, cameraAltitude, nearestIndex } from './globePick.js'
-import { formatLat, formatLon } from './orbit.js'
+import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { orbitRing, positionAt, subsolarPoint, terminator, toSatrec } from './propagate.js'
 import { useAppState } from './useAppState.js'
 import SatelliteDetails from './SatelliteDetails.jsx'
@@ -151,7 +151,8 @@ function GlobeView() {
   // (and a generous invisible area around it to click); the name hangs off to the side.
   const satelliteMarker = useCallback((d) => {
     const el = document.createElement('div')
-    el.className = 'globe-sat'
+    el.className = d.selected ? 'globe-sat selected' : 'globe-sat'
+    el.dataset.id = d.id // for the hover tooltip
     el.setAttribute('aria-hidden', 'true') // the table under the globe lists the same satellites and links
     el.innerHTML = '<span class="globe-sat-dot"></span><span class="globe-sat-name"></span>'
     el.lastChild.textContent = d.watched ? `★ ${d.name}` : d.name
@@ -163,7 +164,10 @@ function GlobeView() {
   }, [])
 
   const watchlist = useMemo(() => observer?.watchlist ?? [], [observer])
-  const wantedIds = useMemo(() => [...new Set([...selected, ...watchlist])], [selected, watchlist])
+  const wantedIds = useMemo(
+    () => [...new Set([...selected, ...watchlist, ...(detailsId ? [detailsId] : [])])],
+    [selected, watchlist, detailsId],
+  )
 
   // Orbit data for newly ticked or watched satellites.
   useEffect(() => {
@@ -234,8 +238,10 @@ function GlobeView() {
     }
   }
 
-  // Ticked first, then watched ones that aren't ticked, each drawn once.
-  const shownIds = [...(showTicked ? selected : []), ...(showWatched ? watchlist : [])].filter((id, i, ids) => ids.indexOf(id) === i)
+  // Ticked first, then watched ones that aren't ticked, then the selected one (its info box is open), each once.
+  const shownIds = [...(showTicked ? selected : []), ...(showWatched ? watchlist : []), ...(detailsId ? [detailsId] : [])].filter(
+    (id, i, ids) => ids.indexOf(id) === i,
+  )
   const shown = shownIds.map((id) => records.get(id)).filter(Boolean)
   const positions = shown.map((r) => ({
     id: r.sat.NORAD_CAT_ID,
@@ -273,8 +279,9 @@ function GlobeView() {
   // Satellites are HTML markers (a dot and the name) at their real height: they always face you and hide behind
   // the globe. (The points layer would draw a column from the ground up.) Keyed by watched too, so the ★ updates.
   const satellites = located.map((p) => {
-    const key = `${p.id}:${p.watched}`
-    const d = markerData.get(key) ?? { id: p.id, name: p.name, watched: p.watched }
+    const isSelected = p.id === detailsId
+    const key = `${p.id}:${p.watched}:${isSelected}` // a new marker when its ★ or selection changes
+    const d = markerData.get(key) ?? { id: p.id, name: p.name, watched: p.watched, selected: isSelected }
     markerData.set(key, Object.assign(d, p.pos))
     return d
   })
@@ -304,7 +311,8 @@ function GlobeView() {
     })
     const coarse = window.matchMedia('(pointer: coarse)').matches
     const i = nearestIndex(screen, clientX - box.left, clientY - box.top, coarse ? 24 : 16)
-    return i < 0 ? null : { id: all.particles[i].id, name: all.particles[i].name, x: screen[i].x, y: screen[i].y }
+    const p = all.particles[i]
+    return i < 0 ? null : { id: p.id, name: p.name, pos: { lat: p.lat, lng: p.lng, altKm: p.altKm }, x: screen[i].x, y: screen[i].y }
   }
 
   function pickDot(event) {
@@ -322,7 +330,20 @@ function GlobeView() {
   }
   function updateHover() {
     frame.current = 0
-    setHovered(pointer.current && dotAt(pointer.current.x, pointer.current.y))
+    const at = pointer.current
+    if (!at) return setHovered(null)
+    // Over a ticked/watched marker: its tooltip. Otherwise the nearest of the small dots, if any.
+    const marker = document.elementFromPoint(at.x, at.y)?.closest('.globe-sat')
+    if (marker) {
+      const box = wrapRef.current.getBoundingClientRect()
+      const r = marker.getBoundingClientRect()
+      const id = Number(marker.dataset.id)
+      const p = located.find((l) => l.id === id)
+      return setHovered(
+        p ? { id, name: p.name, pos: p.pos, x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top, marker: true } : null,
+      )
+    }
+    setHovered(dotAt(at.x, at.y))
   }
   useEffect(updateHover, [all.particles]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
@@ -341,9 +362,14 @@ function GlobeView() {
       >
         {hovered && (
           // Drawn over the globe, not as a globe layer: changing a 17,000-point layer on every mouse move is slow.
-          <span className="globe-hover" style={{ left: hovered.x, top: hovered.y }} aria-hidden="true">
-            <span className="globe-hover-dot" />
-            <span className="globe-sat-name">{hovered.name}</span>
+          <span
+            // flipped to the other side near the right or bottom edge, so it isn't cut off
+            className={`globe-hover${hovered.x > size.width - 230 ? ' flip-x' : ''}${hovered.y > size.height - 120 ? ' flip-y' : ''}`}
+            style={{ left: hovered.x, top: hovered.y }}
+            aria-hidden="true"
+          >
+            {!hovered.marker && <span className="globe-hover-dot" />}
+            <SatelliteTooltip hovered={hovered} sat={records.get(hovered.id)?.sat ?? all.lookup(hovered.id)} />
           </span>
         )}
         {size.width > 0 && (
@@ -457,22 +483,33 @@ function GlobeView() {
       <GlobePanel title="Legend" icon="ⓘ" place="bottom-left" open={panels.legend} onToggle={() => togglePanel('legend')}>
         <ul className="globe-legend">
           <li>
-            <span className="legend-swatch" style={{ color: GLOBE_COLORS.marker }}>●</span> ticked and watched (★) satellites, with their orbits
+            <span className="legend-swatch" style={{ color: GLOBE_COLORS.marker }}>
+              ●
+            </span>{' '}
+            ticked and watched (★) satellites, with their orbits
           </li>
           {all.on && (
             <li>
-              <span className="legend-swatch" style={{ color: GLOBE_COLORS.dot }}>●</span> every other satellite
+              <span className="legend-swatch" style={{ color: GLOBE_COLORS.dot }}>
+                ●
+              </span>{' '}
+              every other satellite
             </li>
           )}
           {placeName && (
             <li>
-              <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>●</span> {placeName}
+              <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>
+                ●
+              </span>{' '}
+              {placeName}
             </li>
           )}
           {showLine && (
             <li>
-              <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>━</span> day/night line; the darker half is in night (in Real time, the half with
-              city lights)
+              <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>
+                ━
+              </span>{' '}
+              day/night line; the darker half is in night (in Real time, the half with city lights)
             </li>
           )}
         </ul>
@@ -622,5 +659,32 @@ function useAllSatellites() {
     const lost = loaded.ids.length - particles.length + loaded.failed
     status = `${formatCount(particles.length)} satellites${lost ? ` (${formatCount(lost)} can't be located)` : ''}`
   }
-  return { on, setOn, particles: on ? particles : null, status }
+  // The elements of one satellite, by NORAD ID, as an OMM object (for the tooltip).
+  const byId = useMemo(() => elements && new Map(elements.rows.map((row) => [row[0], row])), [elements])
+  const lookup = useCallback(
+    (id) => {
+      const row = byId?.get(id)
+      return row && Object.fromEntries(elements.fields.map((f, i) => [f, row[i]]))
+    },
+    [byId, elements],
+  )
+  return { on, setOn, particles: on ? particles : null, status, lookup }
+}
+
+// The glance-at-it card next to a hovered satellite: what it is and where; the click opens everything.
+function SatelliteTooltip({ hovered, sat }) {
+  const { lat, lng, altKm } = hovered.pos
+  return (
+    <span className="globe-tooltip">
+      <b>{hovered.name}</b>
+      <span>
+        NORAD {hovered.id}
+        {sat && ` · ${orbitClass(sat)}`}
+      </span>
+      <span>
+        {Math.round(altKm).toLocaleString()} km up · {formatLat(lat)}, {formatLon(lng)}
+      </span>
+      <span className="muted">Click for details</span>
+    </span>
+  )
 }
