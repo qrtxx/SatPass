@@ -44,31 +44,44 @@ function minutesText(ms) {
   return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`
 }
 
+// The download in progress, kept outside the component: it keeps going when you leave this page, so coming back
+// (from the globe, say) shows it still running, then its result. shortcut: a full reload forgets it; the API then
+// answers 409 import_in_progress until it's done, which is shown as the error.
+let running = null // { group, promise }
+
+function startImport(group, onSuccess) {
+  const promise = api('/satellites/import', { method: 'POST', body: { group } })
+  const done = () => running?.promise === promise && (running = null)
+  promise.then(() => (done(), onSuccess()), done) // onSuccess once per download, however many pages watch it
+  running = { group, promise }
+  return running
+}
+
 // One row per CelesTrak group: its last import, and an Update button that waits out the 2-hour limit.
 function OrbitData() {
   const [imports, setImports] = useState(null)
-  const [busy, setBusy] = useState(null) // the group being downloaded
+  const [busy, setBusy] = useState(() => running?.group ?? null) // the group being downloaded
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const { catalogChanged } = useAppState()
 
   const load = () =>
     api('/admin/stats').then(
       (s) => setImports(Object.fromEntries(s.imports.map((i) => [i.group_name, i]))),
       (e) => setError(e.message),
     )
-  useEffect(() => {
-    load()
-    const timer = setInterval(() => setNow(Date.now()), 30_000) // keeps "available in …" current
-    return () => clearInterval(timer)
-  }, [])
-
-  async function update(group) {
-    setBusy(group)
+  function update(group) {
     setError('')
     setMessage('')
+    follow(startImport(group, catalogChanged)) // other pages reload the catalog once it's done
+  }
+
+  // Shows a download's progress and result on this page, whether it started here or on an earlier visit.
+  async function follow({ group, promise }) {
+    setBusy(group)
     try {
-      const r = await api('/satellites/import', { method: 'POST', body: { group } })
+      const r = await promise
       setMessage(
         `Updated '${r.group}' from CelesTrak: ${formatCount(r.added)} added, ${formatCount(r.updated)} updated, ` +
           `${formatCount(r.unchanged)} unchanged, ${formatCount(r.skipped)} skipped.`,
@@ -81,6 +94,13 @@ function OrbitData() {
       setBusy(null)
     }
   }
+
+  useEffect(() => {
+    load()
+    if (running) follow(running) // started before you left this page
+    const timer = setInterval(() => setNow(Date.now()), 30_000) // keeps "available in …" current
+    return () => clearInterval(timer)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on opening the page
 
   return (
     <>
