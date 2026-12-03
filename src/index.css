@@ -1,14 +1,14 @@
 :root {
   /* Dark by default (used outdoors at night); data-theme="light" is set by the toggle, see theme.js and index.html. */
   color-scheme: dark;
-  --bg: #0e1117;
-  --surface: #161b24;
-  --text: #e6e9ef;
-  --muted: #98a2b4;
-  --border: #2a313e;
-  --accent: #6fe3a5;
-  --accent-text: #0e1117;
-  --accent-soft: #15302a;
+  --bg: #0f1712;
+  --surface: #16211a;
+  --text: #e4efe7;
+  --muted: #9bb3a3;
+  --border: #263a2d;
+  --accent: #9be38f;
+  --accent-text: #0f1712;
+  --accent-soft: #1f3324;
   --danger: #ff7b72;
   --warn: #e3b341;
   --warn-soft: #2d2410;
@@ -19,14 +19,14 @@
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f4f6f9;
+  --bg: #f3f7f2;
   --surface: #ffffff;
-  --text: #171a21;
-  --muted: #5d6576;
-  --border: #dde2ea;
-  --accent: #1a7f4b;
+  --text: #17201a;
+  --muted: #5a6b5f;
+  --border: #dbe5dc;
+  --accent: #2f7d32;
   --accent-text: #ffffff;
-  --accent-soft: #e3f5ea;
+  --accent-soft: #e6f3e4;
   --danger: #c4352f;
   --warn: #8a5d00;
   --warn-soft: #fff4da;
@@ -927,7 +927,7 @@ textarea {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  color: #a8f0c8;
+  color: #c5f5b8;
   font-size: 0.8rem;
   pointer-events: auto;
   cursor: pointer;
@@ -955,8 +955,8 @@ textarea {
   height: 11px;
   transition: transform 0.1s;
   border-radius: 50%;
-  background: #a8f0c8;
-  box-shadow: 0 0 6px #3ccf86;
+  background: #c5f5b8;
+  box-shadow: 0 0 6px #6fcf5f;
 }
 /* The all-satellites dot under the cursor: bigger and brighter, with its name. Positioned by the page over the
    globe's canvas (its centre on the dot). */
@@ -966,7 +966,7 @@ textarea {
   width: 0;
   height: 0;
   pointer-events: none;
-  color: #e6e9ef;
+  color: #e4efe7;
   font-size: 0.8rem;
 }
 .globe-hover-dot {
@@ -977,7 +977,7 @@ textarea {
   height: 10px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 8px 2px #3ccf86;
+  box-shadow: 0 0 8px 2px #6fcf5f;
 }
 
 /* Phones: panels start folded around the edges; the time bar and drawers span the width. */
@@ -1019,16 +1019,16 @@ textarea {
   gap: 2px;
   min-width: 180px;
   padding: 8px 10px;
-  border: 1px solid #2a3550;
+  border: 1px solid #263a2d;
   border-radius: 8px;
-  background: rgb(10 16 34 / 0.92);
+  background: rgb(15 23 18 / 0.92);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
-  color: #e6e9ef;
+  color: #e4efe7;
   font-size: 0.8rem;
   white-space: nowrap;
 }
 .globe-tooltip .muted {
-  color: #98a2b4;
+  color: #9bb3a3;
 }
 /* The satellite whose info box is open: a ring around its dot. */
 .globe-sat.selected .globe-sat-dot {
