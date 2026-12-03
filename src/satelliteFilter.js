@@ -10,16 +10,18 @@ export const CONSTELLATIONS = [
   { key: 'qianfan', label: 'Qianfan', prefix: 'QIANFAN' },
   { key: 'guowang', label: 'Guowang', prefix: 'HULIANWANG' }, // China's Guowang satellites are named HULIANWANG
 ]
+export const OTHERS = { key: 'other', label: 'Everything else' } // every satellite outside those constellations
 export const ORBITS = [
   { key: 'low', label: 'Low' },
   { key: 'medium', label: 'Medium' },
   { key: 'geo', label: 'Geostationary' },
 ]
-const KEYS = new Set([...CONSTELLATIONS, ...ORBITS].map((x) => x.key))
+const KEYS = new Set([...CONSTELLATIONS, OTHERS, ...ORBITS].map((x) => x.key))
 
 export const DEFAULT_FILTER = { hidden: [] } // the keys of hidden constellations and orbits
 
 export const constellationKey = (name) => CONSTELLATIONS.find((c) => name.startsWith(c.prefix))?.key ?? null
+const groupKey = (name) => constellationKey(name) ?? OTHERS.key
 
 // Highly elliptical orbits (e.g. Molniya) count as medium: they spend most of their time far out.
 export function orbitKey(sat) {
@@ -28,7 +30,7 @@ export function orbitKey(sat) {
 }
 
 export const matches = (filter, sat) =>
-  !filter.hidden.includes(orbitKey(sat)) && !filter.hidden.includes(constellationKey(sat.OBJECT_NAME))
+  !filter.hidden.includes(orbitKey(sat)) && !filter.hidden.includes(groupKey(sat.OBJECT_NAME))
 
 // The bulk elements' rows ({ fields, rows } from GET /satellites/elements) that the filter lets through.
 export function filterRows(filter, fields, rows) {
@@ -44,8 +46,7 @@ export function countRows(fields, rows) {
   for (const row of rows) {
     const sat = toSat(row)
     counts[orbitKey(sat)]++
-    const c = constellationKey(sat.OBJECT_NAME)
-    if (c) counts[c]++
+    counts[groupKey(sat.OBJECT_NAME)]++
   }
   return counts
 }

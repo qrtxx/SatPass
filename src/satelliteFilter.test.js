@@ -30,11 +30,13 @@ test('hidden constellations and orbits are filtered out', () => {
   assert.equal(names(DEFAULT_FILTER).length, 5)
   assert.deepEqual(names({ hidden: ['starlink', 'geo'] }), ['ISS (ZARYA)', 'HULIANWANG DIGUI-01', 'GPS BIIR-2 (PRN 13)'])
   assert.equal(matches({ hidden: ['low'] }, { OBJECT_NAME: 'ISS (ZARYA)', MEAN_MOTION: 15.49, ECCENTRICITY: 0.0007 }), false)
+  // "Everything else": every satellite outside the five constellations
+  assert.deepEqual(names({ hidden: ['other'] }), ['STARLINK-1007', 'HULIANWANG DIGUI-01'])
 })
 
 test('countRows counts every constellation and orbit', () => {
   const c = countRows(FIELDS, ROWS)
-  assert.deepEqual([c.starlink, c.guowang, c.oneweb, c.low, c.medium, c.geo], [1, 1, 0, 3, 1, 1])
+  assert.deepEqual([c.starlink, c.guowang, c.oneweb, c.other, c.low, c.medium, c.geo], [1, 1, 0, 3, 3, 1, 1])
 })
 
 test('readFilter falls back to the default for missing or bad saved values', () => {

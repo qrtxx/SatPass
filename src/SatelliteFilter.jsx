@@ -1,5 +1,5 @@
 import { formatCount } from './api.js'
-import { CONSTELLATIONS, ORBITS } from './satelliteFilter.js'
+import { CONSTELLATIONS, ORBITS, OTHERS } from './satelliteFilter.js'
 import { useAppState } from './useAppState.js'
 
 // Which satellites "All satellites" uses, on the globe and the Passes page (one shared, saved setting).
@@ -19,7 +19,7 @@ export default function SatelliteFilter({ counts, shown }) {
     <div className="sat-filter">
       <fieldset>
         <legend>Constellations</legend>
-        {CONSTELLATIONS.map(box)}
+        {[...CONSTELLATIONS, OTHERS].map(box)}
       </fieldset>
       <fieldset>
         <legend>Orbit</legend>
