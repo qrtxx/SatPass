@@ -6,9 +6,9 @@
   --text: #e6e9ef;
   --muted: #98a2b4;
   --border: #2a313e;
-  --accent: #7d9bff;
+  --accent: #6fe3a5;
   --accent-text: #0e1117;
-  --accent-soft: #1c2747;
+  --accent-soft: #15302a;
   --danger: #ff7b72;
   --warn: #e3b341;
   --warn-soft: #2d2410;
@@ -24,9 +24,9 @@
   --text: #171a21;
   --muted: #5d6576;
   --border: #dde2ea;
-  --accent: #2b59d1;
+  --accent: #1a7f4b;
   --accent-text: #ffffff;
-  --accent-soft: #e9efff;
+  --accent-soft: #e3f5ea;
   --danger: #c4352f;
   --warn: #8a5d00;
   --warn-soft: #fff4da;
@@ -927,7 +927,7 @@ textarea {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  color: #a9c1ff;
+  color: #a8f0c8;
   font-size: 0.8rem;
   pointer-events: auto;
   cursor: pointer;
@@ -955,8 +955,8 @@ textarea {
   height: 11px;
   transition: transform 0.1s;
   border-radius: 50%;
-  background: #a9c1ff;
-  box-shadow: 0 0 6px #6f8fff;
+  background: #a8f0c8;
+  box-shadow: 0 0 6px #3ccf86;
 }
 /* The all-satellites dot under the cursor: bigger and brighter, with its name. Positioned by the page over the
    globe's canvas (its centre on the dot). */
@@ -977,7 +977,7 @@ textarea {
   height: 10px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 8px 2px #6f8fff;
+  box-shadow: 0 0 8px 2px #3ccf86;
 }
 
 /* Phones: panels start folded around the edges; the time bar and drawers span the width. */

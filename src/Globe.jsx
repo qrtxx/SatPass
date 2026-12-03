@@ -35,8 +35,8 @@ export default function Globe() {
 
 // The globe has its own colours, the same in both site themes: it always sits on dark "space".
 const GLOBE_COLORS = {
-  orbit: '#8fb0ff99', // 60%
-  marker: '#a9c1ff',
+  orbit: '#6fe3a599', // 60%
+  marker: '#a8f0c8',
   place: '#ffcf5a',
   line: '#ffcf5ab3', // 70%
   dot: '#c2c8d6',
