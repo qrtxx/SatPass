@@ -157,3 +157,12 @@ def test_concurrent_import_is_refused(db):
 def test_unknown_group_is_422(db):
     r = run_import([NEW_SAT], group="nosuchgroup")
     assert r.status_code == 422 and r.fetch_calls == []
+
+
+def test_records_sent_by_the_caller_are_imported_without_downloading(db):
+    app.dependency_overrides[get_fetcher] = lambda: lambda group: pytest.fail("records were sent: CelesTrak must not be contacted")
+    r = client.post("/satellites/import", json={"group": "stations", "records": [NEW_SAT, {**NEW_SAT, "NORAD_CAT_ID": 99998, "ECCENTRICITY": 1.5}]})
+    assert r.status_code == 202
+    result = r.json()["result"]
+    assert (result["received"], result["added"], result["skipped"]) == (2, 1, 1)  # still checked like POST /satellites
+    assert db.get(CatalogImportModel, "stations") is not None  # and the 2-hour rule still applies

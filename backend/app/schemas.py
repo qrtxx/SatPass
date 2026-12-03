@@ -180,6 +180,13 @@ class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_extra={"example": {"group": "stations"}})
 
     group: CelestrakGroup = Field(description="CelesTrak group: 'active' is every working satellite (~17k, takes about a minute)")
+    records: list[dict] | None = Field(
+        None,
+        max_length=50_000,
+        description="The group as CelesTrak's JSON gives it, downloaded by the caller (the hosted server can't reach "
+        "CelesTrak: its firewall drops the shared cloud address). Each record is checked like POST /satellites. "
+        "Omit it and the server downloads the group itself.",
+    )
 
 
 class SkippedRecord(BaseModel):

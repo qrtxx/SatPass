@@ -4,7 +4,7 @@ FastAPI backend for SatPass: it predicts when satellites (ISS, Hubble, Chinese s
 
 Data is stored in PostgreSQL through SQLAlchemy, and the schema is built by Alembic migrations. The migrations also load seed data: the 20 satellites in `../src/data/sample-gp.json` (a snapshot from 4 Nov 2026) and one observer, **Almaty (id 1)**, watching the ISS.
 
-To get **current** orbital data, call `POST /satellites/import` (or press **Update** in the UI's Admin → Catalog). It downloads a CelesTrak group, for example `active` (about 17,000 working satellites), and adds or refreshes them. The download runs in the background, because it can take longer than a proxy waits for an answer; `GET /satellites/import` says whether it's still running, and its result.
+To get **current** orbital data, call `POST /satellites/import` (or press **Update** in the UI's Admin → Catalog). It downloads a CelesTrak group, for example `active` (about 17,000 working satellites), and adds or refreshes them. The download runs in the background, because it can take longer than a proxy waits for an answer; `GET /satellites/import` says whether it's still running, and its result. The UI downloads the group in the browser and sends it as `records`, because CelesTrak's firewall drops connections from the hosted server's shared cloud address; without `records` the server downloads it itself (fine locally).
 
 ## Run
 

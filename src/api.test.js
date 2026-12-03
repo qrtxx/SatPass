@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { api, formatCountdown, mergeWarnings, parseSatelliteRecord } from './api.js'
+import { api, fetchCelestrakGroup, formatCountdown, mergeWarnings, parseSatelliteRecord } from './api.js'
 
 test('formatCountdown', () => {
   assert.equal(formatCountdown(0), 'now')
@@ -47,6 +47,24 @@ test("errors say what happened online, not how to run it locally", async () => {
     // The API is asleep or down: the host answers with its own error page, not our JSON.
     globalThis.fetch = async () => new Response('<html>Bad gateway</html>', { status: 502 })
     await assert.rejects(api('/satellites'), (e) => /try again/.test(e.message) && !/port 8000/.test(e.message) && e.status === 502)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('fetchCelestrakGroup returns the records, or says what CelesTrak answered instead', async () => {
+  const realFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () => new Response('[{"NORAD_CAT_ID": 25544}]', { status: 200 })
+    assert.deepEqual(await fetchCelestrakGroup('stations'), [{ NORAD_CAT_ID: 25544 }])
+    globalThis.fetch = async () => new Response('GP data has not updated since your last successful download', { status: 200 })
+    await assert.rejects(fetchCelestrakGroup('stations'), /no orbital data \(200\): GP data has not updated/)
+    globalThis.fetch = async () => new Response('<html><body>Forbidden</body></html>', { status: 403 })
+    await assert.rejects(fetchCelestrakGroup('stations'), /\(403\): Forbidden/)
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    await assert.rejects(fetchCelestrakGroup('stations'), /CelesTrak didn't answer/)
   } finally {
     globalThis.fetch = realFetch
   }

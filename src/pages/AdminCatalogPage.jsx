@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink } from 'react-router'
-import { api, formatCount, formatTime, parseSatelliteRecord } from '../api.js'
+import { api, fetchCelestrakGroup, formatCount, formatTime, parseSatelliteRecord } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 import PageHeader from '../PageHeader.jsx'
 import { useAppState } from '../useAppState.js'
@@ -44,13 +44,33 @@ function minutesText(ms) {
   return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`
 }
 
+// An update has two parts. First this browser downloads the group from CelesTrak (the hosted API's server can't reach
+// it) and hands it to the API; that part is kept outside the component, so leaving this page doesn't lose it, and a
+// reload asks first. Then the server imports it in the background and remembers the result (see OrbitData).
+let handing = null // { group, promise }
+
+const askBeforeLeaving = (event) => event.preventDefault() // the browser's own "Leave site?" question
+
+function startUpdate(group) {
+  const promise = fetchCelestrakGroup(group).then((records) => api('/satellites/import', { method: 'POST', body: { group, records } }))
+  const done = () => {
+    if (handing?.promise !== promise) return
+    handing = null
+    window.removeEventListener('beforeunload', askBeforeLeaving)
+  }
+  promise.then(done, done)
+  window.addEventListener('beforeunload', askBeforeLeaving)
+  handing = { group, promise }
+  return handing
+}
+
 // One row per CelesTrak group: its last import, and an Update button that waits out the 2-hour limit.
-// The server downloads in the background and remembers the latest import, so leaving or reloading this page loses
-// nothing: the page asks for the status when it opens, then every few seconds while a download runs.
+// The server remembers the latest import, so leaving or reloading this page during the import loses nothing: the page
+// asks for the status when it opens, then every few seconds while it runs.
 function OrbitData() {
   const [imports, setImports] = useState(null)
   const [job, setJob] = useState(null) // the latest import: { group, state: running | done | failed, result, error }
-  const [starting, setStarting] = useState(null) // the group whose Update was just pressed
+  const [starting, setStarting] = useState(() => handing?.group ?? null) // the group this browser is downloading
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
   const sawRunning = useRef(false)
@@ -63,13 +83,19 @@ function OrbitData() {
     )
   const loadJob = () => api('/satellites/import').then(setJob, (e) => setError(e.message))
 
-  async function update(group) {
+  function update(group) {
     setError('')
+    setJob(null)
+    follow(startUpdate(group))
+  }
+
+  // Waits for this browser's part (started now or on an earlier visit), then the server's status takes over.
+  async function follow({ group, promise }) {
     setStarting(group)
     try {
-      setJob(await api('/satellites/import', { method: 'POST', body: { group } }))
+      setJob(await promise)
     } catch (e) {
-      setError(e.message)
+      setError(e.message) // CelesTrak refused or unreachable, or the API's 409/429
     } finally {
       setStarting(null)
     }
@@ -78,6 +104,7 @@ function OrbitData() {
   useEffect(() => {
     load()
     loadJob()
+    if (handing) follow(handing)
     const timer = setInterval(() => setNow(Date.now()), 30_000) // keeps "available in …" current
     return () => clearInterval(timer)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on opening the page

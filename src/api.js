@@ -124,3 +124,24 @@ export function parseSatelliteRecord(text) {
   }
   return data
 }
+
+// One CelesTrak group, downloaded by the browser: CelesTrak allows that (CORS), while the hosted API's server can't reach
+// it (its firewall drops the shared cloud address). It answers problems, e.g. too many downloads, as text, not data.
+export async function fetchCelestrakGroup(group) {
+  let res
+  try {
+    res = await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${encodeURIComponent(group)}&FORMAT=json`)
+  } catch {
+    // Its refusals (e.g. after too many downloads) carry no CORS header, so the browser sees them as this too.
+    throw new Error("CelesTrak didn't answer. It may be down, or refusing downloads for a while after too many: try again later.")
+  }
+  const text = await res.text()
+  let data = null
+  try {
+    data = JSON.parse(text)
+  } catch {
+    // not JSON: reported below
+  }
+  if (res.ok && Array.isArray(data)) return data
+  throw new Error(`CelesTrak sent no orbital data (${res.status}): ${text.replace(/<[^>]*>/g, ' ').trim().slice(0, 200)}`)
+}

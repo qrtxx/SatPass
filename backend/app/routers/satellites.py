@@ -99,6 +99,8 @@ def import_catalog(
     fetch: Annotated[Fetcher, Depends(get_fetcher)],
     run: Annotated[catalog_import.Runner, Depends(catalog_import.get_runner)],
 ):
+    if data.records is not None:
+        fetch = lambda group: data.records  # noqa: E731 -- the caller already downloaded them
     return catalog_import.start_import(db, data.group, fetch, run)
 
 
