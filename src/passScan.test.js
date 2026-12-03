@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { json2satrec } from 'satellite.js'
-import { compass, findPasses, lookAngles, makeObserver, sunEcf } from './passScan.js'
+import { compass, darkWindow, findPasses, lookAngles, makeObserver, sunEcf } from './passScan.js'
 
 const sample = JSON.parse(readFileSync(new URL('./data/sample-gp.json', import.meta.url)))
 const satrec = (id) => json2satrec(sample.find((s) => s.NORAD_CAT_ID === id))
@@ -68,4 +68,15 @@ test('compass rounds halves up like the backend', () => {
   assert.equal(compass(11.25), 'NNE')
   assert.equal(compass(359), 'N')
   assert.equal(compass(211.3), 'SSW')
+})
+
+test('darkWindow: from the next dusk to the following dawn, or from now when it is already dark', () => {
+  const sunEl = (ms) => lookAngles(ALMATY, sunEcf(new Date(ms))).el
+  const noon = T0 + 6 * 3_600_000 // 11:00 in Almaty
+  const w = darkWindow(ALMATY, noon)
+  assert.ok(w.startMs > noon && sunEl(w.startMs) < -6 && sunEl(w.startMs - 60_000) >= -6, 'starts at dusk')
+  assert.ok(sunEl(w.endMs) >= -6 && sunEl(w.endMs - 60_000) < -6, 'ends at dawn')
+  assert.ok(w.endMs - w.startMs > 10 * 3_600_000 && w.endMs - w.startMs < 16 * 3_600_000) // a November night
+  const night = T0 - 4 * 3_600_000 // 01:00 in Almaty: already dark
+  assert.equal(darkWindow(ALMATY, night).startMs, night)
 })

@@ -178,3 +178,16 @@ export function findPasses(satrec, observer, startMs, endMs, minEl, { darkOnly =
   }
   return passes
 }
+
+// "Tonight": from the next dusk (the Sun 6° below the horizon) to the following dawn, to the minute; from now if it's
+// already dark. null when there's no dark sky in the next 2 days (summer near the poles); a polar night ends at 2 days.
+export function darkWindow(observer, fromMs) {
+  const dark = (t) => lookAngles(observer, sunEcf(new Date(t))).el < SUN_LIMIT_DEG
+  const limit = fromMs + 2 * 86_400_000
+  let t = fromMs
+  while (t < limit && !dark(t)) t += STEP_MS
+  if (t >= limit) return null
+  const startMs = t
+  while (t < limit && dark(t)) t += STEP_MS
+  return { startMs, endMs: t }
+}

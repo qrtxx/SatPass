@@ -1169,3 +1169,11 @@ textarea {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+/* Passes: the "Right now" and "Tonight" buttons above the form. */
+.quick-windows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}

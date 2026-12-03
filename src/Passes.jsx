@@ -2,11 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { scanAll } from './allPasses.js'
 import { api, formatCount, formatDuration, formatPassTime, formatTime, mergeWarnings } from './api.js'
+import { darkWindow, makeObserver } from './passScan.js'
 import { countRows, filterRows } from './satelliteFilter.js'
 import SatelliteFilter from './SatelliteFilter.jsx'
 import { useAppState } from './useAppState.js'
 
 const PAGE_SIZE = 50
+const RIGHT_NOW_HOURS = 2
+// A time as the datetime-local input wants it: local "2026-12-03T17:45".
+const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
 export default function Passes({ observer, observersLoaded, source, onSourceChange, selected, onOpen, autoPredict, onAutoPredicted }) {
   const [start, setStart] = useState('') // empty means "now"
@@ -51,7 +55,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
   }
 
   // Every satellite the filter lets through, in this browser: only naked-eye visible passes.
-  function scanAllSatellites() {
+  function scanAllSatellites({ start, hours }) {
     scan.current?.cancel()
     const startMs = start ? new Date(start).getTime() : Date.now()
     const minEl = minElevation === '' ? observer.min_elevation_deg : Number(minElevation)
@@ -90,7 +94,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
   }
 
   // Sends the request; the state changes happen when it answers.
-  function requestPasses() {
+  function requestPasses({ start, hours } = { start: '', hours: '24' }) {
     const params = new URLSearchParams({ hours })
     if (start) params.set('start', new Date(start).toISOString())
     if (minElevation !== '') params.set('min_elevation', minElevation)
@@ -104,12 +108,32 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
       .finally(() => setLoading(false))
   }
 
-  function predict(event) {
-    event.preventDefault()
+  // win: { start: datetime-local text, '' for now; hours: text }, passed on rather than read back from state.
+  function run(win) {
     setLoading(true)
     setError('')
-    if (source === 'all') scanAllSatellites()
-    else requestPasses()
+    if (source === 'all') scanAllSatellites(win)
+    else requestPasses(win)
+  }
+
+  function predict(event) {
+    event.preventDefault()
+    run({ start, hours })
+  }
+
+  // The quick windows fill in the fields too, so you can see what was asked and adjust it.
+  function quick(win) {
+    setStart(win.start)
+    setHours(win.hours)
+    run(win)
+  }
+
+  function tonight() {
+    const now = Date.now()
+    const dark = darkWindow(makeObserver(observer.latitude, observer.longitude, observer.elevation_m / 1000), now)
+    if (!dark) return setError(`The sky at ${observer.name} doesn't get dark in the next 2 days.`)
+    const hours = Math.min(72, Math.max(1, Math.ceil((dark.endMs - dark.startMs) / 3_600_000)))
+    quick({ start: dark.startMs <= now ? '' : localInput(dark.startMs), hours: String(hours) })
   }
 
   // Arriving from the Satellites page's "Predict passes": run it once with the default window.
@@ -123,6 +147,8 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
   const query = nameFilter.trim().toLowerCase()
   const matching = report && source === 'all' && query ? report.passes.filter((p) => p.name.toLowerCase().includes(query)) : report?.passes
   const shown = source === 'all' ? matching?.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) : matching
+
+  const busy = loading || noneSelected || (source === 'all' && !elements)
 
   if (!observer)
     return (
@@ -170,6 +196,14 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
             : `${selected.size} satellite${selected.size === 1 ? '' : 's'} ticked on the Satellites page, from ${observer.name}.`}
       </p>
 
+      <div className="quick-windows" role="group" aria-label="Quick time windows">
+        <button type="button" disabled={busy} onClick={() => quick({ start: '', hours: String(RIGHT_NOW_HOURS) })}>
+          Right now <span className="muted">(next {RIGHT_NOW_HOURS} h)</span>
+        </button>
+        <button type="button" disabled={busy} onClick={tonight}>
+          ☾ Tonight <span className="muted">(dusk to dawn)</span>
+        </button>
+      </div>
       <form onSubmit={predict} className="row">
         <label>
           Start (empty = now)
@@ -195,7 +229,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
             Visible only
           </label>
         )}
-        <button className="primary" disabled={loading || noneSelected || (source === 'all' && !elements)}>
+        <button className="primary" disabled={busy}>
           {loading ? 'Calculating…' : 'Predict passes'}
         </button>
       </form>
