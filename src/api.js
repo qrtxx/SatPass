@@ -1,4 +1,4 @@
-// Calls the FastAPI backend through the Vite proxy (see vite.config.js).
+// Calls the FastAPI backend at /api: Vite forwards it in development, Vercel online (vercel.json).
 
 // Same limit as the API's passes endpoint (?norad_id= repeated at most 20 times).
 export const MAX_SELECTED = 20
@@ -39,7 +39,13 @@ async function request(path, { method = 'GET', body } = {}) {
   const headers = {}
   if (body) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
-  const res = await fetch(`/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined })
+  let res
+  try {
+    res = await fetch(`/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined })
+  } catch {
+    // fetch only throws when no answer came at all (offline, DNS, a dropped connection): its "Failed to fetch" says nothing
+    throw new Error("Can't reach the server. Check your internet connection and try again.")
+  }
   if (res.status === 204) return { res, data: null }
   const data = await res.json().catch(() => null)
   if (!res.ok) {
@@ -68,7 +74,8 @@ function errorText(data, status) {
   if (typeof detail === 'string') return detail
   // Pydantic validation: {"detail": [{"loc": ["body", "latitude"], "msg": "..."}]}
   if (Array.isArray(detail)) return detail.map((e) => `${e.loc.at(-1)}: ${e.msg}`).join('; ')
-  return `Request failed (${status}). Is the backend running on port 8000?`
+  // No JSON from our API: the host answered for it (502/503/504 while the free server wakes up, or it's down).
+  return `The server didn't answer properly (error ${status}). It may be waking up, which takes up to a minute: try again.`
 }
 
 export const formatTime = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' })

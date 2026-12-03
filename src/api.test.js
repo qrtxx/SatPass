@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatCountdown, mergeWarnings, parseSatelliteRecord } from './api.js'
+import { api, formatCountdown, mergeWarnings, parseSatelliteRecord } from './api.js'
 
 test('formatCountdown', () => {
   assert.equal(formatCountdown(0), 'now')
@@ -34,4 +34,20 @@ test("parseSatelliteRecord accepts one record, or CelesTrak's one-element array"
   assert.deepEqual(parseSatelliteRecord(JSON.stringify([rec])), rec) // what CelesTrak's JSON format looks like
   assert.throws(() => parseSatelliteRecord('not json'), /isn't valid JSON/)
   assert.throws(() => parseSatelliteRecord(JSON.stringify([rec, rec])), /one satellite at a time/)
+})
+
+test("errors say what happened online, not how to run it locally", async () => {
+  const realFetch = globalThis.fetch
+  try {
+    // No connection at all: fetch itself throws ("Failed to fetch").
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    await assert.rejects(api('/satellites'), /Can't reach the server/)
+    // The API is asleep or down: the host answers with its own error page, not our JSON.
+    globalThis.fetch = async () => new Response('<html>Bad gateway</html>', { status: 502 })
+    await assert.rejects(api('/satellites'), (e) => /try again/.test(e.message) && !/port 8000/.test(e.message) && e.status === 502)
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })
