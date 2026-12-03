@@ -13,29 +13,41 @@ const RIGHT_NOW_HOURS = 2
 // A time as the datetime-local input wants it: local "2026-12-03T17:45".
 const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
+// What the page last showed, kept while the app is open: going to the globe to look at a satellite and coming back
+// shows the same passes, without loading the catalog and predicting again. Per location and source; lost on reload.
+let kept = null
+let keptElements = null // { version: the app's catalogVersion when loaded, data }
+
 export default function Passes({ observer, observersLoaded, source, onSourceChange, selected, onOpen, autoPredict, onAutoPredicted }) {
-  const [start, setStart] = useState('') // empty means "now"
-  const [hours, setHours] = useState('24')
-  const [minElevation, setMinElevation] = useState('')
-  const [visibleOnly, setVisibleOnly] = useState(false)
+  const [restored] = useState(() => (kept?.observerId === observer?.id && kept?.source === source ? kept : null))
+  const [start, setStart] = useState(restored?.start ?? '') // empty means "now"
+  const [hours, setHours] = useState(restored?.hours ?? '24')
+  const [minElevation, setMinElevation] = useState(restored?.minElevation ?? '')
+  const [visibleOnly, setVisibleOnly] = useState(restored?.visibleOnly ?? false)
   const [watchlist, setWatchlist] = useState([])
-  const [report, setReport] = useState(null)
+  const [report, setReport] = useState(restored?.report ?? null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(Boolean(autoPredict && observer))
   // "All satellites" runs in this browser: the catalog's elements, the share of satellites checked so far, and the
   // running scan (stopped when a new one starts or the page closes).
-  const { satFilter } = useAppState()
-  const [elements, setElements] = useState(null)
+  const { satFilter, catalogVersion } = useAppState()
+  const [elements, setElements] = useState(() => (keptElements?.version === catalogVersion ? keptElements.data : null))
   const [progress, setProgress] = useState(null)
   const scan = useRef(null)
-  const [nameFilter, setNameFilter] = useState('')
-  const [page, setPage] = useState(0)
+  const [nameFilter, setNameFilter] = useState(restored?.nameFilter ?? '')
+  const [page, setPage] = useState(restored?.page ?? 0)
 
   useEffect(() => () => scan.current?.cancel(), [])
   useEffect(() => {
     if (source !== 'all' || elements) return
-    api('/satellites/elements').then(setElements, (e) => setError(e.message))
-  }, [source, elements])
+    api('/satellites/elements').then(
+      (data) => ((keptElements = { version: catalogVersion, data }), setElements(data)),
+      (e) => setError(e.message),
+    )
+  }, [source, elements, catalogVersion])
+  useEffect(() => {
+    kept = { observerId: observer?.id, source, start, hours, minElevation, visibleOnly, report, nameFilter, page }
+  }, [observer?.id, source, start, hours, minElevation, visibleOnly, report, nameFilter, page])
   const rows = useMemo(() => elements && filterRows(satFilter, elements.fields, elements.rows), [elements, satFilter])
   const counts = useMemo(() => elements && countRows(elements.fields, elements.rows), [elements])
 

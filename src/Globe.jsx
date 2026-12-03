@@ -146,7 +146,7 @@ function GlobeView() {
   // What's drawn. The globe's own day/night map is separate from the site's light/dark theme.
   const [showTicked, setShowTicked] = useState(true)
   const [showWatched, setShowWatched] = useState(true)
-  const [showLine, setShowLine] = useState(true)
+  const [showLine, setShowLine] = useState(() => readMap() === 'realtime') // see chooseMap
   const [map, setMap] = useState(readMap)
   const [panels, setPanels] = useState(readPanels)
   const [listOpen, setListOpenState] = useState(false)
@@ -233,7 +233,25 @@ function GlobeView() {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, reduce ? 0 : ms)
   }
-  useEffect(() => recenter(0), [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
+  // Not while centred on an opened satellite: locations that finish loading after it would pull the view away.
+  const centredOn = useRef(null) // the opened satellite the view was centred on
+  useEffect(() => void (centredOn.current || recenter(0)), [observer?.id, size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- by id: the object is new after every reload of the locations, e.g. after pressing Watch
+  // An opened satellite (a link from Passes or Tonight, the list, a dot) is centred once, where it is now, keeping
+  // the zoom. Its orbit data may arrive after the info box opens, so this waits for it. Arriving with one open, the
+  // view jumps there: a flight would be cut short by the refit below while the page is still settling.
+  const opened = detailsId ? records.get(detailsId) : null
+  const arrivedWith = useRef(detailsId) // the satellite the page opened with, until it's centred
+  useEffect(() => {
+    const globe = globeRef.current
+    if (!detailsId) return void (centredOn.current = null)
+    if (!globe || !size.width || !opened || centredOn.current === detailsId) return
+    const pos = positionAt(opened.satrec, new Date())
+    if (!pos) return
+    centredOn.current = detailsId
+    const fly = detailsId !== arrivedWith.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    arrivedWith.current = null
+    globe.pointOfView({ lat: pos.lat, lng: pos.lng, altitude: globe.pointOfView().altitude }, fly ? 800 : 0)
+  }, [detailsId, opened, size.width])
   // When the frame changes shape (window resized, phone rotated), keep the globe fitted and the user's zoom.
   const lastSize = useRef(null)
   useEffect(() => {
@@ -282,8 +300,11 @@ function GlobeView() {
     if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true })
   }, [detailsId])
 
+  // All day and All night show one map everywhere, so the day/night shading is turned off with them (it can be
+  // ticked again); Real time turns it back on.
   function chooseMap(next) {
     setMap(next)
+    setShowLine(next === 'realtime')
     try {
       localStorage.setItem('satpass.globeMap', next)
     } catch {
