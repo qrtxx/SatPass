@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import GlobeLink from '../GlobeLink.jsx'
 import { Link } from 'react-router'
 import { api, formatCountdown, formatDuration, formatPassTime, mergeWarnings } from '../api.js'
 import PageHeader from '../PageHeader.jsx'
@@ -126,6 +127,7 @@ function VisiblePasses({ observer }) {
             <button className="link" onClick={() => openDetails(next.norad_id)}>
               {next.name}
             </button>
+            <GlobeLink id={next.norad_id} name={next.name} />
           </h3>
           <p className="countdown">{formatCountdown(new Date(next.rise.time).getTime() - now)}</p>
           <dl className="hero-facts">
@@ -173,6 +175,7 @@ function VisiblePasses({ observer }) {
                       <button className="link" onClick={() => openDetails(p.norad_id)}>
                         {p.name}
                       </button>
+                      <GlobeLink id={p.norad_id} name={p.name} />
                     </td>
                     <td>
                       <span className="mono">{formatPassTime(p.rise.time)}</span> {p.rise.compass}

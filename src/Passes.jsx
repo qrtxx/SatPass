@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import GlobeLink from './GlobeLink.jsx'
 import { Link } from 'react-router'
 import { scanAll } from './allPasses.js'
 import { api, formatCount, formatDuration, formatPassTime, formatTime, mergeWarnings } from './api.js'
@@ -287,6 +288,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
                         <button className="link" onClick={() => onOpen(p.norad_id)}>
                           {p.name}
                         </button>
+                        <GlobeLink id={p.norad_id} name={p.name} />
                       </td>
                       <td>
                         <span className="mono">{formatPassTime(p.rise.time)}</span> {p.rise.compass}

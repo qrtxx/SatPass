@@ -1177,3 +1177,14 @@ textarea {
   gap: 8px;
   margin-bottom: 10px;
 }
+
+/* "Show on the globe" next to a satellite's name in pass lists. */
+.globe-link {
+  margin-left: 8px;
+  text-decoration: none;
+  opacity: 0.75;
+}
+.globe-link:hover,
+.globe-link:focus-visible {
+  opacity: 1;
+}
