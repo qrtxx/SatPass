@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, MAX_SELECTED } from './api.js'
+import { readFilter } from './satelliteFilter.js'
 import { AppStateContext } from './useAppState.js'
 import { useAuth } from './useAuth.js'
 
-// State shared by every page: locations, the chosen location, ticked satellites, and the Passes page's mode.
+// State shared by every page: locations, the chosen location, ticked satellites, the Passes page's mode, and which
+// satellites "All satellites" uses (on the globe and the Passes page).
 export function AppStateProvider({ children }) {
   const { user } = useAuth()
   const userId = user?.id ?? null
@@ -16,6 +18,15 @@ export function AppStateProvider({ children }) {
   const [autoPredict, setAutoPredict] = useState(false)
   const [catalogVersion, setCatalogVersion] = useState(0) // bumped when a satellite is deleted
   const [catalogSearch, setCatalogSearch] = useState('') // last "?q=…&page=…", so the navbar link returns to it
+  const [satFilter, setSatFilterState] = useState(() => readFilter(readSaved(FILTER_KEY)))
+  const setSatFilter = useCallback((next) => {
+    setSatFilterState(next)
+    try {
+      localStorage.setItem(FILTER_KEY, JSON.stringify(next))
+    } catch {
+      // storage blocked: kept until the page is reloaded
+    }
+  }, [])
 
   const reloadObservers = useCallback(
     () =>
@@ -88,6 +99,18 @@ export function AppStateProvider({ children }) {
     catalogChanged: () => setCatalogVersion((v) => v + 1), // e.g. an admin added a satellite
     catalogSearch,
     setCatalogSearch,
+    satFilter,
+    setSatFilter,
   }
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+}
+
+const FILTER_KEY = 'satpass.satFilter'
+
+function readSaved(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null // storage blocked (e.g. private mode)
+  }
 }

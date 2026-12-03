@@ -69,7 +69,7 @@ export function PassesPage() {
     <>
       <PageHeader
         title="Passes"
-        description="When satellites fly over your location: for its watchlist, or for the ones you ticked. Visible means you can see it with the naked eye."
+        description="When satellites fly over your location: for its watchlist, the ones you ticked, or every satellite. Visible means you can see it with the naked eye."
       />
       <Passes
         key={app.observerId}

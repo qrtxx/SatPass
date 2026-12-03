@@ -6,6 +6,8 @@ import { api, formatCount } from './api.js'
 import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './globePick.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
+import { countRows, filterRows } from './satelliteFilter.js'
+import SatelliteFilter from './SatelliteFilter.jsx'
 import { useAppState } from './useAppState.js'
 import SatelliteDetails from './SatelliteDetails.jsx'
 import { useDetails } from './useDetails.js'
@@ -157,7 +159,7 @@ function GlobeView() {
     })
   const { detailsId, closeDetails } = useDetails()
   const app = useAppState()
-  const all = useAllSatellites()
+  const all = useAllSatellites(app.satFilter)
   const wrapRef = useRef(null)
   const globeRef = useRef(null)
   const pressedAt = useRef(null) // where the pointer went down, to tell a click from a drag of the globe
@@ -506,7 +508,12 @@ function GlobeView() {
           <input type="checkbox" checked={all.on} onChange={(e) => all.setOn(e.target.checked)} />
           All satellites
         </label>
-        {all.on && <p className="muted small">{all.status}</p>}
+        {all.on && (
+          <>
+            <p className="muted small">{all.status}</p>
+            <SatelliteFilter counts={all.counts} />
+          </>
+        )}
         <label className="check-label">
           <input type="checkbox" checked={showLine} onChange={(e) => setShowLine(e.target.checked)} />
           Day and night
@@ -697,8 +704,9 @@ function GlobePanel({ title, icon, place, open, onToggle, children }) {
 }
 
 // "Show all satellites": downloads every satellite's elements once and propagates them in a Web Worker every 2 s
-// (paused while the tab is hidden). Turning it off, or leaving the page, stops the worker.
-function useAllSatellites() {
+// (paused while the tab is hidden). Turning it off, or leaving the page, stops the worker. Only the satellites the
+// shared filter lets through are loaded; changing it restarts the worker with the new set.
+function useAllSatellites(filter) {
   const [on, setOn] = useState(false)
   const [elements, setElements] = useState(null)
   const [error, setError] = useState('')
@@ -710,8 +718,11 @@ function useAllSatellites() {
     api('/satellites/elements').then(setElements, (e) => setError(e.message))
   }, [on, elements])
 
+  const rows = useMemo(() => elements && filterRows(filter, elements.fields, elements.rows), [elements, filter])
+  const counts = useMemo(() => elements && countRows(elements.fields, elements.rows), [elements])
+
   useEffect(() => {
-    if (!on || !elements) return
+    if (!on || !rows) return
     const worker = new Worker(new URL('./allSatellites.worker.js', import.meta.url), { type: 'module' })
     let logged = false
     let ready = false
@@ -734,7 +745,7 @@ function useAllSatellites() {
       }
     }
     worker.onerror = (e) => setError(e.message || "Couldn't compute the satellites' positions")
-    worker.postMessage({ type: 'load', fields: elements.fields, rows: elements.rows })
+    worker.postMessage({ type: 'load', fields: elements.fields, rows })
     const timer = setInterval(tick, 2000)
     return () => {
       clearInterval(timer)
@@ -742,7 +753,7 @@ function useAllSatellites() {
       setLoaded(null)
       setPositions(null)
     }
-  }, [on, elements])
+  }, [on, rows]) // eslint-disable-line react-hooks/exhaustive-deps -- elements.fields changes with rows
 
   const particles = useMemo(() => {
     if (!loaded || !positions) return null
@@ -772,7 +783,7 @@ function useAllSatellites() {
   )
   // Turning it on is a new try: an old failure shouldn't stay on screen.
   const turn = useCallback((value) => (value && setError(''), setOn(value)), [])
-  return { on, setOn: turn, particles: on ? particles : null, status, lookup }
+  return { on, setOn: turn, particles: on ? particles : null, status, lookup, counts }
 }
 
 // The glance-at-it card next to a hovered satellite: what it is and where; the click opens everything.

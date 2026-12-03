@@ -1153,3 +1153,19 @@ textarea {
 .card > h2:first-child {
   margin-top: 0;
 }
+
+/* The "All satellites" filter: two compact groups of checkboxes. */
+.sat-filter fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.sat-filter legend {
+  padding: 0;
+  margin-bottom: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}

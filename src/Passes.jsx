@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { api, formatDuration, formatPassTime, formatTime, mergeWarnings } from './api.js'
+import { scanAll } from './allPasses.js'
+import { api, formatCount, formatDuration, formatPassTime, formatTime, mergeWarnings } from './api.js'
+import { countRows, filterRows } from './satelliteFilter.js'
+import SatelliteFilter from './SatelliteFilter.jsx'
+import { useAppState } from './useAppState.js'
+
+const PAGE_SIZE = 50
 
 export default function Passes({ observer, observersLoaded, source, onSourceChange, selected, onOpen, autoPredict, onAutoPredicted }) {
   const [start, setStart] = useState('') // empty means "now"
@@ -11,18 +17,76 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(Boolean(autoPredict && observer))
+  // "All satellites" runs in this browser: the catalog's elements, the share of satellites checked so far, and the
+  // running scan (stopped when a new one starts or the page closes).
+  const { satFilter } = useAppState()
+  const [elements, setElements] = useState(null)
+  const [progress, setProgress] = useState(null)
+  const scan = useRef(null)
+  const [nameFilter, setNameFilter] = useState('')
+  const [page, setPage] = useState(0)
+
+  useEffect(() => () => scan.current?.cancel(), [])
+  useEffect(() => {
+    if (source !== 'all' || elements) return
+    api('/satellites/elements').then(setElements, (e) => setError(e.message))
+  }, [source, elements])
+  const rows = useMemo(() => elements && filterRows(satFilter, elements.fields, elements.rows), [elements, satFilter])
+  const counts = useMemo(() => elements && countRows(elements.fields, elements.rows), [elements])
 
   useEffect(() => {
     if (!observer) return
     api(`/observers/${observer.id}/watchlist`).then(setWatchlist, (e) => setError(e.message))
   }, [observer])
 
-  const noneSelected = source === 'selected' && selected.size === 0
+  const noneSelected = (source === 'selected' && selected.size === 0) || (source === 'all' && rows?.length === 0)
 
   function switchSource(next) {
+    scan.current?.cancel()
+    setProgress(null)
+    setLoading(false)
     onSourceChange(next)
     setReport(null)
     setError('')
+  }
+
+  // Every satellite the filter lets through, in this browser: only naked-eye visible passes.
+  function scanAllSatellites() {
+    scan.current?.cancel()
+    const startMs = start ? new Date(start).getTime() : Date.now()
+    const minEl = minElevation === '' ? observer.min_elevation_deg : Number(minElevation)
+    const params = {
+      fields: elements.fields,
+      rows,
+      observer: { lat: observer.latitude, lon: observer.longitude, heightKm: observer.elevation_m / 1000 },
+      startMs,
+      endMs: startMs + Number(hours) * 3_600_000,
+      minEl,
+    }
+    setProgress(0)
+    const current = scanAll(params, setProgress)
+    scan.current = current
+    const t0 = performance.now()
+    current.promise
+      .then(
+        (r) => {
+          const skipped = r.failed + r.old
+          setReport({
+            passes: r.passes,
+            start: new Date(startMs).toISOString(),
+            end: new Date(params.endMs).toISOString(),
+            min_elevation_deg: minEl,
+            warnings: skipped ? [`${formatCount(skipped)} satellites skipped: orbit data over 30 days old, or unreadable.`] : [],
+            satellites: rows.length,
+            seconds: (performance.now() - t0) / 1000,
+          })
+          setError('')
+          setNameFilter('')
+          setPage(0)
+        },
+        (e) => (setError(e.message), setReport(null)),
+      )
+      .finally(() => scan.current === current && (setProgress(null), setLoading(false)))
   }
 
   // Sends the request; the state changes happen when it answers.
@@ -44,7 +108,8 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
     event.preventDefault()
     setLoading(true)
     setError('')
-    requestPasses()
+    if (source === 'all') scanAllSatellites()
+    else requestPasses()
   }
 
   // Arriving from the Satellites page's "Predict passes": run it once with the default window.
@@ -53,6 +118,11 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
     onAutoPredicted()
     requestPasses()
   }, [autoPredict, observer]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "All satellites" finds thousands: a name filter and pages of 50.
+  const query = nameFilter.trim().toLowerCase()
+  const matching = report && source === 'all' && query ? report.passes.filter((p) => p.name.toLowerCase().includes(query)) : report?.passes
+  const shown = source === 'all' ? matching?.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) : matching
 
   if (!observer)
     return (
@@ -76,9 +146,21 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
         <button aria-pressed={source === 'selected'} onClick={() => switchSource('selected')}>
           Selected ({selected.size})
         </button>
+        <button aria-pressed={source === 'all'} onClick={() => switchSource('all')}>
+          All satellites
+        </button>
       </div>
 
-      <p className="muted">
+      {source === 'all' && (
+        <>
+          <p className="muted">
+            Every satellite the filter lets through, from {observer.name}. Only naked-eye visible passes are listed, and they're
+            calculated in your browser.
+          </p>
+          <SatelliteFilter counts={counts} shown={rows?.length} />
+        </>
+      )}
+      <p className="muted" hidden={source === 'all'}>
         {source === 'watchlist'
           ? watchlist.length
             ? `Watched from ${observer.name}: ${watchlist.map((s) => s.OBJECT_NAME).join(', ')}`
@@ -95,7 +177,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
         </label>
         <label>
           Hours ahead (1–72)
-          <input type="number" value={hours} onChange={(e) => setHours(e.target.value)} required />
+          <input type="number" min="1" max="72" value={hours} onChange={(e) => setHours(e.target.value)} required />
         </label>
         <label>
           Min. peak height °
@@ -107,21 +189,29 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
             onChange={(e) => setMinElevation(e.target.value)}
           />
         </label>
-        <label className="check-label">
-          <input type="checkbox" checked={visibleOnly} onChange={(e) => setVisibleOnly(e.target.checked)} />
-          Visible only
-        </label>
-        <button className="primary" disabled={loading || noneSelected}>
+        {source !== 'all' && (
+          <label className="check-label">
+            <input type="checkbox" checked={visibleOnly} onChange={(e) => setVisibleOnly(e.target.checked)} />
+            Visible only
+          </label>
+        )}
+        <button className="primary" disabled={loading || noneSelected || (source === 'all' && !elements)}>
           {loading ? 'Calculating…' : 'Predict passes'}
         </button>
       </form>
 
+      {source === 'all' && rows?.length === 0 && <p className="muted">No satellites match the filter: tick some above.</p>}
+      {progress !== null && (
+        <p className="muted" role="status">
+          Checking {formatCount(rows.length)} satellites… {Math.floor(progress * 100)}%
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       {report && (
         <>
           <p>
-            <b>{report.passes.length}</b> passes between {formatTime(report.start)} and {formatTime(report.end)}, peaking at least{' '}
-            {report.min_elevation_deg}° high. Times are local. Visible means you can see it with the naked eye: it's in sunlight while your
+            <b>{formatCount(report.passes.length)}</b>{' '}
+            {report.satellites != null ? `visible passes of ${formatCount(report.satellites)} satellites` : 'passes'} between {formatTime(report.start)} and {formatTime(report.end)}, peaking at least {report.min_elevation_deg}° high. Times are local. Visible means you can see it with the naked eye: it's in sunlight while your
             sky is dark.
           </p>
           {mergeWarnings(report.warnings).map((w) => (
@@ -129,7 +219,21 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
               {w}
             </p>
           ))}
-          {report.passes.length > 0 && (
+          {source === 'all' && report.passes.length > 0 && (
+            <div className="row">
+              <label>
+                Satellite name
+                <input
+                  type="search"
+                  value={nameFilter}
+                  onChange={(e) => (setNameFilter(e.target.value), setPage(0))}
+                  maxLength={60}
+                />
+              </label>
+            </div>
+          )}
+          {source === 'all' && query && matching.length === 0 && <p className="muted">No pass of a satellite named like “{nameFilter.trim()}”.</p>}
+          {shown.length > 0 && (
             <div className="scroll">
               <table>
                 <thead>
@@ -143,7 +247,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
                   </tr>
                 </thead>
                 <tbody>
-                  {report.passes.map((p) => (
+                  {shown.map((p) => (
                     <tr key={`${p.norad_id}-${p.rise.time}`}>
                       <td>
                         <button className="link" onClick={() => onOpen(p.norad_id)}>
@@ -181,6 +285,21 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
               </table>
             </div>
           )}
+          {source === 'all' && matching.length > PAGE_SIZE && (
+            <div className="pager">
+              <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+                ‹ Previous
+              </button>
+              <span className="mono">
+                {formatCount(page * PAGE_SIZE + 1)}–{formatCount(Math.min((page + 1) * PAGE_SIZE, matching.length))} of{' '}
+                {formatCount(matching.length)}
+              </span>
+              <button disabled={(page + 1) * PAGE_SIZE >= matching.length} onClick={() => setPage(page + 1)}>
+                Next ›
+              </button>
+            </div>
+          )}
+          {report.seconds != null && <p className="muted small">Calculated in your browser in {report.seconds.toFixed(1)} s.</p>}
         </>
       )}
     </section>
