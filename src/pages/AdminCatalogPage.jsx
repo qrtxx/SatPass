@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink } from 'react-router'
 import { api, formatCount, formatTime, parseSatelliteRecord } from '../api.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
@@ -44,26 +44,16 @@ function minutesText(ms) {
   return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`
 }
 
-// The download in progress, kept outside the component: it keeps going when you leave this page, so coming back
-// (from the globe, say) shows it still running, then its result. shortcut: a full reload forgets it; the API then
-// answers 409 import_in_progress until it's done, which is shown as the error.
-let running = null // { group, promise }
-
-function startImport(group, onSuccess) {
-  const promise = api('/satellites/import', { method: 'POST', body: { group } })
-  const done = () => running?.promise === promise && (running = null)
-  promise.then(() => (done(), onSuccess()), done) // onSuccess once per download, however many pages watch it
-  running = { group, promise }
-  return running
-}
-
 // One row per CelesTrak group: its last import, and an Update button that waits out the 2-hour limit.
+// The server downloads in the background and remembers the latest import, so leaving or reloading this page loses
+// nothing: the page asks for the status when it opens, then every few seconds while a download runs.
 function OrbitData() {
   const [imports, setImports] = useState(null)
-  const [busy, setBusy] = useState(() => running?.group ?? null) // the group being downloaded
-  const [message, setMessage] = useState('')
+  const [job, setJob] = useState(null) // the latest import: { group, state: running | done | failed, result, error }
+  const [starting, setStarting] = useState(null) // the group whose Update was just pressed
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const sawRunning = useRef(false)
   const { catalogChanged } = useAppState()
 
   const load = () =>
@@ -71,36 +61,49 @@ function OrbitData() {
       (s) => setImports(Object.fromEntries(s.imports.map((i) => [i.group_name, i]))),
       (e) => setError(e.message),
     )
-  function update(group) {
-    setError('')
-    setMessage('')
-    follow(startImport(group, catalogChanged)) // other pages reload the catalog once it's done
-  }
+  const loadJob = () => api('/satellites/import').then(setJob, (e) => setError(e.message))
 
-  // Shows a download's progress and result on this page, whether it started here or on an earlier visit.
-  async function follow({ group, promise }) {
-    setBusy(group)
+  async function update(group) {
+    setError('')
+    setStarting(group)
     try {
-      const r = await promise
-      setMessage(
-        `Updated '${r.group}' from CelesTrak: ${formatCount(r.added)} added, ${formatCount(r.updated)} updated, ` +
-          `${formatCount(r.unchanged)} unchanged, ${formatCount(r.skipped)} skipped.`,
-      )
-      await load()
-      setNow(Date.now())
+      setJob(await api('/satellites/import', { method: 'POST', body: { group } }))
     } catch (e) {
       setError(e.message)
     } finally {
-      setBusy(null)
+      setStarting(null)
     }
   }
 
   useEffect(() => {
     load()
-    if (running) follow(running) // started before you left this page
+    loadJob()
     const timer = setInterval(() => setNow(Date.now()), 30_000) // keeps "available in …" current
     return () => clearInterval(timer)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on opening the page
+
+  useEffect(() => {
+    if (job?.state === 'running') {
+      sawRunning.current = true
+      const timer = setTimeout(loadJob, 3000)
+      return () => clearTimeout(timer)
+    }
+    if (job && sawRunning.current) {
+      // Finished while this page watched: refresh the table, and the catalog on the other pages.
+      // shortcut: one that finishes while no admin page is open only reaches the other pages after a reload.
+      sawRunning.current = false
+      load()
+      setNow(Date.now())
+      if (job.state === 'done') catalogChanged()
+    }
+  }, [job]) // eslint-disable-line react-hooks/exhaustive-deps -- runs when the status changes
+
+  const busy = starting ?? (job?.state === 'running' ? job.group : null) // the group being downloaded
+  const r = job?.state === 'done' && job.result
+  const message =
+    r &&
+    `Updated '${r.group}' from CelesTrak: ${formatCount(r.added)} added, ${formatCount(r.updated)} updated, ` +
+      `${formatCount(r.unchanged)} unchanged, ${formatCount(r.skipped)} skipped.`
 
   return (
     <>
@@ -109,6 +112,11 @@ function OrbitData() {
         Each group can be downloaded once every 2 hours. "active" is every working satellite (about 17,000) and takes about a minute.
       </p>
       {message && <p className="notice">{message}</p>}
+      {job?.state === 'failed' && (
+        <p className="error" role="alert">
+          Updating '{job.group}' failed: {job.error.detail}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

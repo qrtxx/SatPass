@@ -76,6 +76,7 @@ NEW_SAT = {**ISS_EXAMPLE, "OBJECT_NAME": "TEST SAT", "NORAD_CAT_ID": 99999}
         ("patch", "/satellites/25544", {"OBJECT_NAME": "X"}),
         ("delete", "/satellites/25544", None),
         ("post", "/satellites/import", {"group": "stations"}),
+        ("get", "/satellites/import", None),  # the import status is for admins too
     ],
 )
 def test_catalog_changes_are_admin_only(db, make_user, method, path, body):

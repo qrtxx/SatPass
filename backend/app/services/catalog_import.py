@@ -1,16 +1,19 @@
 """Import a CelesTrak group into the catalog: add new satellites, refresh ones with a newer element set."""
 
+import logging
 import math
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from pydantic import ValidationError
 from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
-from app.errors import Conflict, RuleViolation, TooManyRequests
+from app.db import SessionLocal
+from app.errors import Conflict, DomainError, RuleViolation, TooManyRequests
 from app.models import CatalogImportModel, SatelliteModel
-from app.schemas import ImportResult, SatelliteCreate, SkippedRecord
+from app.schemas import ErrorResponse, ImportResult, ImportStatus, SatelliteCreate, SkippedRecord
 from app.services.celestrak import Fetcher
 from app.services.satellites import check_elements
 
@@ -53,18 +56,62 @@ def _validate(records: list[dict]) -> tuple[dict[int, SatelliteCreate], list[Ski
     return valid, skipped
 
 
-def import_group(db: Session, group: str, fetch: Fetcher, now: datetime | None = None) -> ImportResult:
+# Runs a task with a database session of its own, after the request has been answered (see start_import).
+Runner = Callable[[Callable[[Session], None]], None]
+
+# The latest import since the server started, for GET /satellites/import.
+# shortcut: kept in memory, so a restart forgets it (the import log in the database keeps successful ones).
+latest: ImportStatus | None = None
+
+
+def get_runner() -> Runner:
+    """FastAPI dependency: a thread with its own session (the request's closes once it's answered). Tests swap in one
+    that runs the task straight away on the test's session."""
+
+    def run(task: Callable[[Session], None]) -> None:
+        def work() -> None:
+            with SessionLocal() as session:
+                task(session)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    return run
+
+
+def start_import(db: Session, group: str, fetch: Fetcher, run: Runner) -> ImportStatus:
+    """Checks the rules now and downloads in the background: the "active" group takes over a minute, longer than a
+    proxy waits for an answer (Vercel gives up after 120 s with a 502). The admin page asks for the status instead."""
+    global latest
     # One import at a time: two overlapping downloads would hit CelesTrak twice and could insert the same satellites twice.
     if not IMPORT_LOCK.acquire(blocking=False):
         raise Conflict("import_in_progress", "Another import is still running. Wait for it to finish, then try again.")
+    now = datetime.now(timezone.utc)
     try:
-        return _import_group(db, group, fetch, now or datetime.now(timezone.utc))
-    finally:
+        _check_interval(db, group, now)
+    except BaseException:
         IMPORT_LOCK.release()
+        raise
+    latest = status = ImportStatus(group=group, state="running", started_at=now)
+
+    def task(session: Session) -> None:
+        global latest
+        try:
+            result = _import_group(session, group, fetch, now)
+            latest = status.model_copy(update={"state": "done", "result": result, "finished_at": datetime.now(timezone.utc)})
+        except Exception as exc:
+            if not isinstance(exc, DomainError):
+                logging.exception("Import of %s failed", group)
+                exc = DomainError("import_failed", "The import failed on the server. Try again later.")
+            error = ErrorResponse(detail=exc.message, code=exc.code)
+            latest = status.model_copy(update={"state": "failed", "error": error, "finished_at": datetime.now(timezone.utc)})
+        finally:
+            IMPORT_LOCK.release()
+
+    run(task)
+    return latest
 
 
 def _import_group(db: Session, group: str, fetch: Fetcher, now: datetime) -> ImportResult:
-    _check_interval(db, group, now)
     records = fetch(group)  # a failed download raises before anything is written
     valid, skipped = _validate(records)
 

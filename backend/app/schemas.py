@@ -198,6 +198,15 @@ class ImportResult(BaseModel):
     skipped_examples: list[SkippedRecord] = Field(description="Up to 10 rejected records and why")
 
 
+class ImportStatus(BaseModel):
+    group: str
+    state: Literal["running", "done", "failed"]
+    started_at: datetime
+    finished_at: datetime | None = None
+    result: ImportResult | None = Field(None, description="Set when the state is 'done'")
+    error: ErrorResponse | None = Field(None, description="Set when the state is 'failed'")
+
+
 # --- Accounts -------------------------------------------------------------------
 
 Username = Annotated[str, Field(min_length=3, max_length=32, pattern=r"^[A-Za-z0-9_.-]+$")]

@@ -25,6 +25,8 @@ NEW_SAT = {**ISS_EXAMPLE, "NORAD_CAT_ID": 99999, "OBJECT_NAME": "NEW SAT"}
 def fresh_data(db):
     # Every test runs on the seed data in a rolled-back transaction, as the seeded admin (user 1).
     client.headers["Authorization"] = f"Bearer {create_access_token(1)}"
+    app.dependency_overrides[catalog_import.get_runner] = lambda: lambda task: task(db)  # no thread: done before the answer
+    catalog_import.latest = None
 
 
 def run_import(records, group="stations"):
@@ -43,8 +45,9 @@ def run_import(records, group="stations"):
 def test_import_adds_updates_and_skips(db):
     broken = {**NEW_SAT, "NORAD_CAT_ID": 99998, "ECCENTRICITY": 1.5}
     r = run_import([ISS_NEWER, NEW_SAT, HST, broken])
-    assert r.status_code == 200
-    body = r.json()
+    assert r.status_code == 202
+    assert r.json()["state"] == "done"
+    body = r.json()["result"]
     assert (body["received"], body["added"], body["updated"], body["unchanged"], body["skipped"]) == (4, 1, 1, 1, 1)
     assert body["skipped_examples"] == [{"norad_id": 99998, "reason": "invalid_fields"}]
     assert body["group"] == "stations"
@@ -55,7 +58,7 @@ def test_import_adds_updates_and_skips(db):
 
 def test_older_epoch_never_overwrites(db):
     older = {**ISS_EXAMPLE, "EPOCH": "2026-11-01T00:00:00", "MEAN_ANOMALY": 200.0}
-    body = run_import([older]).json()
+    body = run_import([older]).json()["result"]
     assert (body["updated"], body["unchanged"]) == (0, 1)
     db.expire_all()
     assert db.get(SatelliteModel, 25544).MEAN_ANOMALY == ISS_EXAMPLE["MEAN_ANOMALY"]
@@ -69,7 +72,7 @@ def test_update_keeps_watchlists(db):
 def test_duplicate_ids_in_feed_keep_latest(db):
     a = {**ISS_EXAMPLE, "EPOCH": "2026-11-20T00:00:00", "MEAN_ANOMALY": 10.0}
     b = {**ISS_EXAMPLE, "EPOCH": "2026-11-21T00:00:00", "MEAN_ANOMALY": 20.0}
-    body = run_import([b, a]).json()
+    body = run_import([b, a]).json()["result"]
     assert body["updated"] == 1
     db.expire_all()
     assert db.get(SatelliteModel, 25544).MEAN_ANOMALY == 20.0
@@ -80,7 +83,7 @@ def test_invalid_records_are_skipped(db):
     in_future = {**NEW_SAT, "NORAD_CAT_ID": 99997, "EPOCH": future}
     bad_orbit = {**NEW_SAT, "NORAD_CAT_ID": 99996, "ECCENTRICITY": 0.9}
     no_name = {key: value for key, value in NEW_SAT.items() if key != "OBJECT_NAME"} | {"NORAD_CAT_ID": 99995}
-    body = run_import([in_future, bad_orbit, no_name, NEW_SAT]).json()
+    body = run_import([in_future, bad_orbit, no_name, NEW_SAT]).json()["result"]
     assert (body["added"], body["skipped"]) == (1, 3)
     assert body["skipped_examples"] == [
         {"norad_id": 99997, "reason": "epoch_in_future"},
@@ -91,24 +94,24 @@ def test_invalid_records_are_skipped(db):
 
 def test_skipped_examples_are_capped_at_ten(db):
     broken = [{**NEW_SAT, "NORAD_CAT_ID": 90000 + i, "ECCENTRICITY": 1.5} for i in range(15)]
-    body = run_import(broken).json()
+    body = run_import(broken).json()["result"]
     assert body["skipped"] == 15 and len(body["skipped_examples"]) == 10
 
 
 def test_second_import_within_two_hours_is_429(db):
-    assert run_import([NEW_SAT]).status_code == 200
+    assert run_import([NEW_SAT]).status_code == 202
     r = run_import([NEW_SAT])
     assert r.status_code == 429 and r.json()["code"] == "import_too_soon"
     assert 0 < int(r.headers["Retry-After"]) <= 7200
     assert r.fetch_calls == []  # CelesTrak is not contacted again
-    assert run_import([NEW_SAT], group="visual").status_code == 200  # the limit is per group
+    assert run_import([NEW_SAT], group="visual").status_code == 202  # the limit is per group
 
 
 def test_limit_expires_after_two_hours(db):
     run_import([NEW_SAT])
     db.get(CatalogImportModel, "stations").fetched_at -= timedelta(hours=2, minutes=1)
     db.flush()
-    assert run_import([NEW_SAT]).status_code == 200
+    assert run_import([NEW_SAT]).status_code == 202
 
 
 def test_failed_fetch_writes_nothing(db):
@@ -117,8 +120,30 @@ def test_failed_fetch_writes_nothing(db):
 
     app.dependency_overrides[get_fetcher] = lambda: offline
     r = client.post("/satellites/import", json={"group": "stations"})
-    assert r.status_code == 502 and r.json()["code"] == "celestrak_unavailable"
+    assert r.status_code == 202 and r.json()["state"] == "failed"
+    assert r.json()["error"] == {"code": "celestrak_unavailable", "detail": "Could not reach CelesTrak: offline"}
     assert db.get(CatalogImportModel, "stations") is None  # so an immediate retry is allowed
+    assert not catalog_import.IMPORT_LOCK.locked()
+
+
+def test_unexpected_failure_is_reported_and_frees_the_lock(db):
+    def broken(group):
+        raise ValueError("bug")
+
+    app.dependency_overrides[get_fetcher] = lambda: broken
+    r = client.post("/satellites/import", json={"group": "stations"})
+    assert r.json()["state"] == "failed" and r.json()["error"]["code"] == "import_failed"
+    assert not catalog_import.IMPORT_LOCK.locked()
+
+
+def test_status_follows_the_latest_import(db):
+    assert client.get("/satellites/import").json() is None  # none since the server started
+    states = []
+    app.dependency_overrides[catalog_import.get_runner] = lambda: lambda task: (states.append(client.get("/satellites/import").json()), task(db))
+    run_import([NEW_SAT])
+    assert states[0]["state"] == "running" and states[0]["group"] == "stations"  # while downloading
+    status = client.get("/satellites/import").json()
+    assert status["state"] == "done" and status["result"]["added"] == 1 and status["finished_at"]
 
 
 def test_concurrent_import_is_refused(db):
@@ -126,7 +151,7 @@ def test_concurrent_import_is_refused(db):
         r = run_import([NEW_SAT])
     assert r.status_code == 409 and r.json()["code"] == "import_in_progress"
     assert r.fetch_calls == []  # CelesTrak is not contacted twice
-    assert run_import([NEW_SAT]).status_code == 200  # free again afterwards
+    assert run_import([NEW_SAT]).status_code == 202  # free again afterwards
 
 
 def test_unknown_group_is_422(db):

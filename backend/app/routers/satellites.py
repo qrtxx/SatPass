@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
 
 from app.db import DbSession
 from app.dependencies import require_admin
-from app.schemas import ErrorResponse, ImportRequest, ImportResult, Position, Satellite, SatelliteCreate, SatelliteUpdate
+from app.schemas import ErrorResponse, ImportRequest, ImportStatus, Position, Satellite, SatelliteCreate, SatelliteUpdate
 from app.services import catalog_import
 from app.services import satellites as service
 from app.services.celestrak import Fetcher, get_fetcher
@@ -81,19 +81,37 @@ def create_satellite(db: DbSession, data: SatelliteCreate):
 @router.post(
     "/import",
     dependencies=ADMIN_ONLY,
-    response_model=ImportResult,
-    summary="Download a CelesTrak group and add or refresh its satellites",
-    description="Adds new satellites and updates those with a newer EPOCH. Invalid records are skipped. "
-    "Each group can be imported once every 2 hours (CelesTrak's rule). The 'active' group takes about a minute.",
+    response_model=ImportStatus,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start downloading a CelesTrak group to add or refresh its satellites",
+    description="Answers at once and downloads in the background (the 'active' group takes over a minute): follow it "
+    "with GET /satellites/import. Adds new satellites and updates those with a newer EPOCH; invalid records are skipped. "
+    "Each group can be imported once every 2 hours (CelesTrak's rule).",
     responses={
         409: {"model": ErrorResponse, "description": "Another import is still running"},
         429: {"model": ErrorResponse, "description": "This group was imported less than 2 hours ago (see Retry-After)"},
-        502: {"model": ErrorResponse, "description": "CelesTrak could not be reached or sent no orbital data"},
         **ADMIN_RESPONSES,
     },
 )
-def import_catalog(db: DbSession, data: ImportRequest, fetch: Annotated[Fetcher, Depends(get_fetcher)]):
-    return catalog_import.import_group(db, data.group, fetch)
+def import_catalog(
+    db: DbSession,
+    data: ImportRequest,
+    fetch: Annotated[Fetcher, Depends(get_fetcher)],
+    run: Annotated[catalog_import.Runner, Depends(catalog_import.get_runner)],
+):
+    return catalog_import.start_import(db, data.group, fetch, run)
+
+
+@router.get(
+    "/import",
+    dependencies=ADMIN_ONLY,
+    response_model=ImportStatus | None,
+    summary="The latest import: running, done (with its result) or failed (with the error, e.g. CelesTrak unreachable)",
+    description="null if there was none since the server started.",
+    responses=ADMIN_RESPONSES,
+)
+def import_status():
+    return catalog_import.latest
 
 
 @router.get("/{norad_id}", response_model=Satellite, responses=NOT_FOUND)
