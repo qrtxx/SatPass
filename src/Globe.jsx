@@ -179,6 +179,7 @@ function GlobeView() {
   const globeRef = useRef(null)
   const pressedAt = useRef(null) // where the pointer went down, to tell a click from a drag of the globe
   const [view, setView] = useState('planet')
+  const [followId, setFollowId] = useState(null) // the satellite the camera follows (off by default, per satellite)
   // The camera outside React: the view, the point the orbit turns around (null: the Earth's centre), the location's
   // directions, where My sky looks, and the globe's own settings to put back on the way out.
   const cam = useRef({ view: 'planet', target: null, frame: null, sky: { ...SKY_START }, saved: null })
@@ -384,6 +385,17 @@ function GlobeView() {
   useEffect(() => {
     if (view === 'sky') look() // the label exists only from this render on
   }, [view]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Follow: every second the camera moves to keep the open satellite in the middle (in My sky, the view turns to it
+  // while it's above the horizon), keeping the zoom. Over my location has its own centre, so it doesn't follow.
+  const following = followId !== null && followId === detailsId && view !== 'location'
+  useEffect(() => {
+    const globe = globeRef.current
+    const pos = following && opened && globe ? positionAt(opened.satrec, new Date(now)) : null
+    if (!pos) return
+    if (view === 'sky') return lookTowards(globe.getCoords(pos.lat, pos.lng, altitudeOf(pos)))
+    globe.pointOfView({ lat: pos.lat, lng: pos.lng, altitude: globe.pointOfView().altitude }, 900) // glides to the next second's place
+  }, [following, opened, now, view]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function chooseView(next) {
     setView(next)
@@ -837,7 +849,14 @@ function GlobeView() {
             selected={app.selected}
             onToggle={app.toggleSelected}
             onClose={closeDetails}
-          />
+          >
+            {view !== 'location' && (
+              <label className="check-label">
+                <input type="checkbox" checked={following} onChange={(e) => setFollowId(e.target.checked ? detailsId : null)} />
+                Follow on the globe
+              </label>
+            )}
+          </SatelliteDetails>
         </div>
       )}
     </div>

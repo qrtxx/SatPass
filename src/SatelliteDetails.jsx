@@ -5,7 +5,8 @@ import WatchButton from './WatchButton.jsx'
 
 const REFRESH_MS = 5000
 
-export default function SatelliteDetails({ noradId, observer, selected, onToggle, onClose }) {
+// children: extra controls next to Selected and Watch (the globe's Follow).
+export default function SatelliteDetails({ noradId, observer, selected, onToggle, onClose, children }) {
   const [sat, setSat] = useState(null)
   const [error, setError] = useState('')
   const [position, setPosition] = useState(null)
@@ -116,6 +117,7 @@ export default function SatelliteDetails({ noradId, observer, selected, onToggle
               Selected for passes
             </label>
             <WatchButton noradId={noradId} name={sat.OBJECT_NAME} label />
+            {children}
           </div>
 
           <h3>Next passes over {observer?.name ?? 'your location'} (24 h)</h3>
