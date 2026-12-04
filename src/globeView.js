@@ -55,3 +55,12 @@ export function placeDots(dots, t0, t1, now, out) {
     out[i * 3 + 2] = a[2] + (b[2] - a[2]) * f
   }
 }
+
+// Zoom: each wheel notch (OrbitControls scales the distance to its target by 0.95^zoomSpeed) brings you a fifth of
+// the way closer to what you're looking at, however near or far: the Earth's surface when the control turns around
+// the Earth's centre (radius > 0), or the target itself (a followed satellite, a location: radius 0).
+export const ZOOM_STEP = 0.8
+export function zoomSpeedFor(distance, radius) {
+  const above = Math.max(distance - radius, 1e-6)
+  return Math.log((radius + ZOOM_STEP * above) / distance) / Math.log(0.95)
+}

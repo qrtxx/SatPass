@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
-import { azElOf, localFrame, lookDirection, placeDots, toCartesian } from './globeView.js'
+import { azElOf, localFrame, lookDirection, placeDots, toCartesian, ZOOM_STEP, zoomSpeedFor } from './globeView.js'
 
 // three-globe's polar-to-3D conversion (radius 100), as globe.getCoords() does it.
 function getCoords(lat, lng, alt = 0) {
@@ -70,4 +70,12 @@ test('placeDots moves each dot from a to b over the step, a little past b if lat
   assert.deepEqual([...out], [15, 30, 45])
   placeDots(dots, 3000, 3000, 3000, out) // the first positions: nothing to move between yet
   assert.deepEqual([...out], [0, 0, 0])
+})
+
+test('zoomSpeedFor: one notch takes a fifth off the height above the surface, near or far', () => {
+  for (const height of [0.5, 10, 100, 2500]) {
+    const d = 100 + height
+    near(d * 0.95 ** zoomSpeedFor(d, 100) - 100, height * ZOOM_STEP, 'height after a notch')
+  }
+  near(30 * 0.95 ** zoomSpeedFor(30, 0), 30 * ZOOM_STEP, 'around a satellite')
 })

@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
 import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './globePick.js'
-import { azElOf, localFrame, lookDirection, placeDots, toCartesian } from './globeView.js'
+import { azElOf, localFrame, lookDirection, placeDots, toCartesian, zoomSpeedFor } from './globeView.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { compass } from './passScan.js'
 import { dateInputValue, earthTurn, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
@@ -326,7 +326,12 @@ function GlobeView() {
     if (cam.current.view !== 'planet') return
     const fly = detailsId !== arrivedWith.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     arrivedWith.current = null
-    globe.pointOfView({ lat: pos.lat, lng: pos.lng, altitude: globe.pointOfView().altitude }, fly ? 800 : 0)
+    // Keeping the zoom, unless the satellite is about as high as the camera or higher (a far orbit, such as MMS's
+    // 28 Earth radii): then the camera goes out beyond it, so it's in front of the Earth rather than behind you.
+    const current = globe.pointOfView().altitude
+    const satAlt = altitudeOf(pos)
+    const altitude = current > satAlt * 1.4 ? current : satAlt * 1.5 + 0.3
+    globe.pointOfView({ lat: pos.lat, lng: pos.lng, altitude }, fly ? 800 : 0)
   }, [detailsId, opened, size.width])
   // When the frame changes shape (window resized, phone rotated), keep the globe fitted and the user's zoom.
   const lastSize = useRef(null)
@@ -341,8 +346,9 @@ function GlobeView() {
   }, [size])
 
   // The globe's camera control (three.js OrbitControls) turns around the Earth's centre: on every move globe.gl puts
-  // its target back there. This runs after that: it puts back the location for "Over my location", and caps the
-  // drag and zoom speed, which globe.gl lets grow without limit as you zoom out.
+  // its target back there. This runs after that: it puts back the location or the followed satellite, caps the drag
+  // speed (globe.gl lets it grow without limit as you zoom out), and sets the zoom so that every wheel notch is the
+  // same share of the way in (globe.gl's slows down as you get close).
   useEffect(() => {
     const globe = globeRef.current
     if (!globe) return
@@ -353,10 +359,11 @@ function GlobeView() {
       const alt = globe.pointOfView().altitude
       const close = v === 'location' || (v === 'planet' && target) // turning around a place or a followed satellite
       controls.rotateSpeed = close ? 0.4 : Math.min(alt * 0.3, 0.8)
-      controls.zoomSpeed = close ? 1 : Math.min(Math.sqrt(alt) * 0.5, 1)
-      // Turning around a satellite can swing the camera into the Earth: it stops at the surface instead.
       const camera = globe.camera()
-      const floor = globe.getGlobeRadius() * 1.005
+      const radius = globe.getGlobeRadius()
+      controls.zoomSpeed = zoomSpeedFor(camera.position.distanceTo(controls.target), close ? 0 : radius)
+      // Turning around a satellite can swing the camera into the Earth: it stops at the surface instead.
+      const floor = radius * 1.005
       if (v === 'planet' && target && camera.position.length() < floor) camera.position.setLength(floor)
     }
     controls.addEventListener('change', onChange)
