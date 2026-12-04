@@ -770,6 +770,22 @@ textarea {
 .globe-wrap {
   z-index: 0; /* its own layer: the globe's marker labels stay under the panels and the info box */
 }
+/* My sky: where the camera looks, over the top of the globe. */
+.globe-sky-label {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(10 16 34 / 0.7);
+  color: #e6e9ef;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .globe-loading {
   position: absolute;
   inset: 0;

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import * as THREE from 'three'
+import { azElOf, localFrame, lookDirection } from './globeView.js'
+
+// three-globe's polar-to-3D conversion (radius 100), as globe.getCoords() does it.
+function getCoords(lat, lng, alt = 0) {
+  const phi = ((90 - lat) * Math.PI) / 180
+  const theta = ((90 - lng) * Math.PI) / 180
+  const r = 100 * (1 + alt)
+  return { x: r * Math.sin(phi) * Math.cos(theta), y: r * Math.cos(phi), z: r * Math.sin(phi) * Math.sin(theta) }
+}
+const vec = (c) => new THREE.Vector3(c.x, c.y, c.z)
+const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${what}: ${a} is not ${b}`)
+
+test('localFrame: up, north and east at the location, at right angles', () => {
+  const f = localFrame(getCoords, 43.24, 76.89)
+  const p = vec(getCoords(43.24, 76.89))
+  near(f.p.distanceTo(p), 0, 'the point')
+  near(f.up.dot(f.north), 0, 'up·north')
+  near(f.up.dot(f.east), 0, 'up·east')
+  near(f.north.dot(f.east), 0, 'north·east')
+  assert.ok(vec(getCoords(43.25, 76.89)).sub(p).dot(f.north) > 0, 'north is towards higher latitude')
+  assert.ok(vec(getCoords(43.24, 76.9)).sub(p).dot(f.east) > 0, 'east is towards higher longitude')
+  assert.ok(vec(getCoords(43.24, 76.89, 0.1)).sub(p).dot(f.up) > 0, 'up is away from the centre')
+})
+
+test('lookDirection: azimuth from north towards east, elevation above the horizon', () => {
+  const f = localFrame(getCoords, 43.24, 76.89)
+  near(lookDirection(f, 0, 0).dot(f.north), 1, 'north on the horizon')
+  near(lookDirection(f, 90, 0).dot(f.east), 1, 'east on the horizon')
+  near(lookDirection(f, 123, 90).dot(f.up), 1, 'straight up')
+})
+
+test('azElOf undoes lookDirection, near the poles too', () => {
+  for (const [lat, lng] of [
+    [43.24, 76.89],
+    [-33.9, 151.2],
+    [89.995, 10],
+  ]) {
+    const f = localFrame(getCoords, lat, lng)
+    for (const [az, el] of [
+      [0, 10],
+      [180, 45],
+      [271.5, 80],
+    ]) {
+      const back = azElOf(f, lookDirection(f, az, el))
+      near(back.az, az, `azimuth at ${lat}`)
+      near(back.el, el, `elevation at ${lat}`)
+    }
+  }
+})

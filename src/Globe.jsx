@@ -4,7 +4,9 @@ import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
 import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './globePick.js'
+import { azElOf, localFrame, lookDirection } from './globeView.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
+import { compass } from './passScan.js'
 import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
 import { countRows, filterRows } from './satelliteFilter.js'
 import SatelliteFilter from './SatelliteFilter.jsx'
@@ -63,8 +65,21 @@ function readPanels() {
 // rebuilds that layer, which for ~17,000 satellites is real work. Everything passed to it stays stable between
 // the 1-second position ticks unless its contents changed.
 const altitudeOf = (d) => d.altKm / EARTH_KM
+// The camera views. Planet (the default, not remembered) orbits the Earth's centre; "Over my location" orbits the
+// location; "My sky" stands on it and looks around.
+const VIEWS = [
+  ['planet', 'Planet'],
+  ['location', 'Over my location'],
+  ['sky', 'My sky'],
+]
+const SKY_START = { az: 180, el: 45 } // facing south, halfway up: the horizon and the sky above it
+const SKY_FOV = 75 // degrees: wider than the globe's own camera, more sky on screen
+const SKY_HEIGHT = 0.002 // the camera above the ground, in globe radii (about 13 km: the near plane needs a little)
+const OVER_DISTANCE = 0.4 // "Over my location" starts this far away (globe radii, about 2,500 km), from the south
+const Y_UP = new THREE.Vector3(0, 1, 0)
 const showWhenFacing = (el, visible) => (el.style.visibility = visible ? 'visible' : 'hidden')
 const NO_PARTICLES = []
+const NO_POINTS = []
 
 // The Earth's surface, drawn by our own material so it can show day and night together:
 //   mode 0 "Real time": the daytime map lit by the Sun's angle (low sun = darker, a warm twilight band, a glint on
@@ -163,6 +178,11 @@ function GlobeView() {
   const wrapRef = useRef(null)
   const globeRef = useRef(null)
   const pressedAt = useRef(null) // where the pointer went down, to tell a click from a drag of the globe
+  const [view, setView] = useState('planet')
+  // The camera outside React: the view, the point the orbit turns around (null: the Earth's centre), the location's
+  // directions, where My sky looks, and the globe's own settings to put back on the way out.
+  const cam = useRef({ view: 'planet', target: null, frame: null, sky: { ...SKY_START }, saved: null })
+  const skyLabel = useRef(null)
   const pointer = useRef(null) // the cursor's last position over the globe, for the hover highlight
   const [hovered, setHovered] = useState(null) // { id, name, x, y }: the dot under the cursor, highlighted
   const requested = useRef(new Set()) // so a fetch still on its way isn't sent twice
@@ -229,6 +249,7 @@ function GlobeView() {
   function recenter(ms) {
     const globe = globeRef.current
     if (!globe || !size.width) return
+    if (cam.current.view !== 'planet') return applyView(cam.current.view, true)
     const altitude = cameraAltitude(size.width, size.height, 0.8, globe.camera().fov)
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, reduce ? 0 : ms)
@@ -248,6 +269,8 @@ function GlobeView() {
     const pos = positionAt(opened.satrec, new Date())
     if (!pos) return
     centredOn.current = detailsId
+    if (cam.current.view === 'sky') return lookTowards(globe.getCoords(pos.lat, pos.lng, altitudeOf(pos)))
+    if (cam.current.view !== 'planet') return
     const fly = detailsId !== arrivedWith.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     arrivedWith.current = null
     globe.pointOfView({ lat: pos.lat, lng: pos.lng, altitude: globe.pointOfView().altitude }, fly ? 800 : 0)
@@ -259,9 +282,113 @@ function GlobeView() {
     const before = lastSize.current
     lastSize.current = size
     if (!globe || !before?.width || !size.width || (before.width === size.width && before.height === size.height)) return
-    const view = globe.pointOfView()
-    globe.pointOfView({ ...view, altitude: refitAltitude(view.altitude, before, size, 0.8, globe.camera().fov) }, 0)
+    if (cam.current.view !== 'planet') return // those views keep their own distance
+    const pov = globe.pointOfView()
+    globe.pointOfView({ ...pov, altitude: refitAltitude(pov.altitude, before, size, 0.8, globe.camera().fov) }, 0)
   }, [size])
+
+  // The globe's camera control (three.js OrbitControls) turns around the Earth's centre: on every move globe.gl puts
+  // its target back there. This runs after that: it puts back the location for "Over my location", and caps the
+  // drag and zoom speed, which globe.gl lets grow without limit as you zoom out.
+  useEffect(() => {
+    const globe = globeRef.current
+    if (!globe) return
+    const controls = globe.controls()
+    const onChange = () => {
+      const { view: v, target } = cam.current
+      if (target) controls.target.copy(target)
+      const alt = globe.pointOfView().altitude
+      controls.rotateSpeed = v === 'location' ? 0.4 : Math.min(alt * 0.3, 0.8)
+      controls.zoomSpeed = Math.min(Math.sqrt(alt) * 0.5, 1)
+    }
+    controls.addEventListener('change', onChange)
+    return () => controls.removeEventListener('change', onChange)
+  }, [size.width > 0]) // eslint-disable-line react-hooks/exhaustive-deps -- once the globe exists
+
+  // Sets the camera up for a view at the chosen location. reset: back to the view's starting position.
+  function applyView(next, reset = false) {
+    const globe = globeRef.current
+    if (!globe || !size.width) return
+    const controls = globe.controls()
+    const camera = globe.camera()
+    const c = cam.current
+    c.saved ??= { fov: camera.fov, minDistance: controls.minDistance }
+    if (next !== 'planet' && !observer) next = 'planet' // both need a location
+    if (reset) c.sky = { ...SKY_START }
+    c.view = next
+    // "Up" for the camera and for the control's limits: the location's zenith, or the Earth's axis. The control
+    // keeps its own copy, made when it was created (_quat), so that is updated too.
+    const frame = next === 'planet' ? null : localFrame(globe.getCoords, observer.latitude, observer.longitude)
+    const up = frame ? frame.up : Y_UP
+    camera.up.copy(up)
+    controls._quat.setFromUnitVectors(up, Y_UP)
+    controls._quatInverse.copy(controls._quat).invert()
+    c.frame = frame
+    controls.enabled = next !== 'sky' // My sky is turned by dragging, below
+    controls.zoomToCursor = next === 'planet'
+    controls.minDistance = next === 'location' ? 2 : c.saved.minDistance // near the place, not one radius away
+    controls.maxPolarAngle = next === 'location' ? 80 * (Math.PI / 180) : Math.PI // stays above the horizon
+    camera.fov = next === 'sky' ? SKY_FOV : c.saved.fov
+    camera.updateProjectionMatrix()
+    if (next === 'planet') {
+      c.target = null
+      controls.target.set(0, 0, 0)
+      const altitude = cameraAltitude(size.width, size.height, 0.8, camera.fov)
+      globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, 0)
+    } else if (next === 'location') {
+      c.target = frame.p.clone()
+      const from = lookDirection(frame, 180, 50).multiplyScalar(OVER_DISTANCE * globe.getGlobeRadius())
+      camera.position.copy(frame.p).add(from)
+      controls.target.copy(c.target)
+      camera.lookAt(c.target)
+      controls.dispatchEvent({ type: 'change' }) // tells the globe where the camera is, for hiding what's behind it
+    } else {
+      c.target = null
+      camera.position.copy(frame.p).addScaledVector(frame.up, SKY_HEIGHT * globe.getGlobeRadius())
+      look()
+    }
+  }
+
+  // My sky: points the camera at cam.sky and says where it's looking.
+  function look() {
+    const globe = globeRef.current
+    const { frame, sky } = cam.current
+    const camera = globe.camera()
+    camera.lookAt(camera.position.clone().add(lookDirection(frame, sky.az, sky.el)))
+    globe.controls().dispatchEvent({ type: 'change' })
+    if (skyLabel.current) skyLabel.current.textContent = `Looking ${compass(sky.az)}, ${Math.round(sky.el)}° up · drag to look around`
+  }
+
+  // My sky: turns towards a point (an opened satellite) if it's above the horizon.
+  function lookTowards(point) {
+    const camera = globeRef.current.camera()
+    const { az, el } = azElOf(cam.current.frame, new THREE.Vector3(point.x, point.y, point.z).sub(camera.position))
+    if (el <= 0) return
+    cam.current.sky = { az, el }
+    look()
+  }
+
+  // My sky: dragging moves the sky with the pointer, so a drag across the screen turns by about the field of view.
+  // (Measured from the last position: touch events may not report movementX.)
+  const lastDrag = useRef(null)
+  function dragSky(event) {
+    const last = lastDrag.current
+    lastDrag.current = event.buttons & 1 ? { x: event.clientX, y: event.clientY } : null
+    if (cam.current.view !== 'sky' || !last || !lastDrag.current) return
+    const perPixel = SKY_FOV / size.height
+    const sky = cam.current.sky
+    sky.az = (((sky.az - (event.clientX - last.x) * perPixel) % 360) + 360) % 360
+    sky.el = Math.max(-10, Math.min(89.5, sky.el + (event.clientY - last.y) * perPixel))
+    look()
+  }
+  useEffect(() => {
+    if (view === 'sky') look() // the label exists only from this render on
+  }, [view]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function chooseView(next) {
+    setView(next)
+    applyView(next, true)
+  }
 
   function togglePanel(name) {
     setPanels((prev) => {
@@ -454,9 +581,9 @@ function GlobeView() {
       <div
         className="globe-wrap"
         ref={wrapRef}
-        onPointerDown={(e) => (pressedAt.current = { x: e.clientX, y: e.clientY })}
+        onPointerDown={(e) => (pressedAt.current = lastDrag.current = { x: e.clientX, y: e.clientY })}
         onClick={pickDot}
-        onPointerMove={hover}
+        onPointerMove={(e) => (dragSky(e), hover(e))}
         onPointerLeave={() => ((pointer.current = null), setHovered(null))}
         style={hovered ? { cursor: 'pointer' } : undefined}
       >
@@ -480,7 +607,8 @@ function GlobeView() {
             backgroundColor="rgba(0,0,0,0)"
             animateIn={false} // no grow-in animation: the globe simply appears (also kind to reduced-motion users)
             globeMaterial={earth}
-            pointsData={points}
+            showAtmosphere={view !== 'sky'} // from the ground you'd be inside its glow, which hides the night sky
+            pointsData={view === 'sky' ? NO_POINTS : points} // in My sky you'd stand inside the location's marker
             pointLat="lat"
             pointLng="lng"
             pointAltitude={0.005}
@@ -559,10 +687,20 @@ function GlobeView() {
             </button>
           ))}
         </span>
+        {observer && (
+          <span className="segmented" role="group" aria-label="Camera">
+            {VIEWS.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={view === value} onClick={() => chooseView(value)}>
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
         <button type="button" onClick={() => recenter(800)}>
           ⌖ Recenter
         </button>
       </GlobePanel>
+      {view === 'sky' && <p className="globe-sky-label" ref={skyLabel} aria-live="polite" />}
 
       <GlobePanel title="Time" icon="◷" place="bottom-center" open={panels.time} onToggle={() => togglePanel('time')}>
         <p className="sun-label">
