@@ -892,6 +892,21 @@ textarea {
 .sun-time input[type='range'] {
   width: 100%;
 }
+.size-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.size-control label {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  font-size: 0.85rem;
+}
+.size-control input {
+  width: 100%;
+}
 .sun-label {
   font-size: 0.9rem;
 }
@@ -964,7 +979,7 @@ textarea {
 }
 .globe-sat-name {
   position: absolute;
-  left: 24px;
+  left: calc(18.5px + 5.5px * var(--sat-size, 1)); /* just past the dot's edge */
   white-space: nowrap;
   text-shadow: 0 0 3px #000, 0 0 6px #000;
 }
@@ -974,12 +989,12 @@ textarea {
     height: 40px;
   }
   .globe-sat-name {
-    left: 32px;
+    left: calc(26.5px + 5.5px * var(--sat-size, 1));
   }
 }
 .globe-sat-dot {
-  width: 11px;
-  height: 11px;
+  width: calc(11px * var(--sat-size, 1)); /* the Layers panel's size slider */
+  height: calc(11px * var(--sat-size, 1));
   transition: transform 0.1s;
   border-radius: 50%;
   background: currentColor;

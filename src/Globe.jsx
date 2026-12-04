@@ -11,6 +11,7 @@ import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeF
 import { countRows, filterRows, ORBITS, orbitKey } from './satelliteFilter.js'
 import SatelliteFilter from './SatelliteFilter.jsx'
 import { useAppState } from './useAppState.js'
+import { useAuth } from './useAuth.js'
 import SatelliteDetails from './SatelliteDetails.jsx'
 import { useDetails } from './useDetails.js'
 import WatchButton from './WatchButton.jsx'
@@ -41,9 +42,22 @@ const GLOBE_COLORS = {
   line: '#ffcf5ab3', // 70%
 }
 // Satellites are coloured by their kind of orbit (orbitKey: the filter's Low, Medium, Geostationary).
-const ORBIT_COLORS = { low: '#6fe3a5', medium: '#7fb8ff', geo: '#f29cf0' }
+const ORBIT_COLORS = { low: '#9af2c4', medium: '#a6d0ff', geo: '#ffa34d' }
 const ORBIT_LEGEND = { low: 'low orbit (up to 2,000 km)', medium: 'medium or elliptical orbit', geo: 'geostationary' }
 const placeColor = () => GLOBE_COLORS.place
+// Satellite size: a multiple of the usual marker and dot size, remembered per user in this browser.
+const SIZE = { min: 0.5, max: 3, step: 0.1 }
+const sizeKey = (user) => `satpass.satSize.${user?.id ?? 'guest'}`
+function readSize(key) {
+  try {
+    const n = Number(localStorage.getItem(key))
+    return n >= SIZE.min && n <= SIZE.max ? n : 1
+  } catch {
+    return 1
+  }
+}
+// Follow (Planet view): the camera starts this far above the satellite (in Earth radii) and turns around it.
+const FOLLOW_DISTANCE = 0.3
 const dotColor = (set) => ORBIT_COLORS[set.orbit]
 
 // Which edge panels are open. Remembered; on a phone they start closed and only one is open at a time.
@@ -179,6 +193,19 @@ function GlobeView() {
   const globeRef = useRef(null)
   const pressedAt = useRef(null) // where the pointer went down, to tell a click from a drag of the globe
   const [view, setView] = useState('planet')
+  const { user } = useAuth()
+  const [size_, setSizeState] = useState(() => ({ key: sizeKey(user), value: readSize(sizeKey(user)) }))
+  if (size_.key !== sizeKey(user)) setSizeState({ key: sizeKey(user), value: readSize(sizeKey(user)) }) // another user logged in
+  const satSize = size_.value
+  function setSatSize(value) {
+    setSizeState({ key: size_.key, value })
+    try {
+      if (value === 1) localStorage.removeItem(size_.key)
+      else localStorage.setItem(size_.key, String(value))
+    } catch {
+      // storage blocked: remembered until the page is reloaded
+    }
+  }
   const [followId, setFollowId] = useState(null) // the satellite the camera follows (off by default, per satellite)
   // The camera outside React: the view, the point the orbit turns around (null: the Earth's centre), the location's
   // directions, where My sky looks, and the globe's own settings to put back on the way out.
@@ -252,6 +279,7 @@ function GlobeView() {
     const globe = globeRef.current
     if (!globe || !size.width) return
     if (cam.current.view !== 'planet') return applyView(cam.current.view, true)
+    if (cam.current.target) return followTo(satPoint(opened, new Date()), true) // following: back above the satellite
     const altitude = cameraAltitude(size.width, size.height, 0.8, globe.camera().fov)
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     globe.pointOfView({ lat: observer?.latitude ?? 0, lng: observer?.longitude ?? 0, altitude }, reduce ? 0 : ms)
@@ -263,6 +291,12 @@ function GlobeView() {
   // the zoom. Its orbit data may arrive after the info box opens, so this waits for it. Arriving with one open, the
   // view jumps there: a flight would be cut short by the refit below while the page is still settling.
   const opened = detailsId ? records.get(detailsId) : null
+  // Follow: in Planet view the camera turns around the open satellite and moves along with it; in My sky the view
+  // turns to it while it's above the horizon. Over my location has its own centre, so it doesn't follow.
+  const following = followId !== null && followId === detailsId && view !== 'location'
+  useEffect(() => {
+    if (!following) unfollow()
+  }, [following]) // eslint-disable-line react-hooks/exhaustive-deps -- before the centring below, which needs the Earth's centre back
   const arrivedWith = useRef(detailsId) // the satellite the page opened with, until it's centred
   useEffect(() => {
     const globe = globeRef.current
@@ -284,7 +318,7 @@ function GlobeView() {
     const before = lastSize.current
     lastSize.current = size
     if (!globe || !before?.width || !size.width || (before.width === size.width && before.height === size.height)) return
-    if (cam.current.view !== 'planet') return // those views keep their own distance
+    if (cam.current.view !== 'planet' || cam.current.target) return // those views (and Follow) keep their own distance
     const pov = globe.pointOfView()
     globe.pointOfView({ ...pov, altitude: refitAltitude(pov.altitude, before, size, 0.8, globe.camera().fov) }, 0)
   }, [size])
@@ -300,8 +334,13 @@ function GlobeView() {
       const { view: v, target } = cam.current
       if (target) controls.target.copy(target)
       const alt = globe.pointOfView().altitude
-      controls.rotateSpeed = v === 'location' ? 0.4 : Math.min(alt * 0.3, 0.8)
-      controls.zoomSpeed = Math.min(Math.sqrt(alt) * 0.5, 1)
+      const close = v === 'location' || (v === 'planet' && target) // turning around a place or a followed satellite
+      controls.rotateSpeed = close ? 0.4 : Math.min(alt * 0.3, 0.8)
+      controls.zoomSpeed = close ? 1 : Math.min(Math.sqrt(alt) * 0.5, 1)
+      // Turning around a satellite can swing the camera into the Earth: it stops at the surface instead.
+      const camera = globe.camera()
+      const floor = globe.getGlobeRadius() * 1.005
+      if (v === 'planet' && target && camera.position.length() < floor) camera.position.setLength(floor)
     }
     controls.addEventListener('change', onChange)
     return () => controls.removeEventListener('change', onChange)
@@ -387,16 +426,58 @@ function GlobeView() {
     if (view === 'sky') look() // the label exists only from this render on
   }, [view]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Follow: every second the camera moves to keep the open satellite in the middle (in My sky, the view turns to it
-  // while it's above the horizon), keeping the zoom. Over my location has its own centre, so it doesn't follow.
-  const following = followId !== null && followId === detailsId && view !== 'location'
-  useEffect(() => {
+  // Where a satellite is in the globe's 3D space, or null if it can't be located.
+  function satPoint(record, time) {
     const globe = globeRef.current
-    const pos = following && opened && globe ? positionAt(opened.satrec, new Date(now)) : null
-    if (!pos) return
-    if (view === 'sky') return lookTowards(globe.getCoords(pos.lat, pos.lng, altitudeOf(pos)))
-    globe.pointOfView({ lat: pos.lat, lng: pos.lng, altitude: globe.pointOfView().altitude }, 900) // glides to the next second's place
+    const pos = record && globe ? positionAt(record.satrec, time) : null
+    if (!pos) return null
+    const p = globe.getCoords(pos.lat, pos.lng, altitudeOf(pos))
+    return new THREE.Vector3(p.x, p.y, p.z)
+  }
+
+  // Follow, every second: My sky turns to the satellite; Planet moves the camera along with it.
+  useEffect(() => {
+    const point = following ? satPoint(opened, new Date(now)) : null
+    if (!point) return
+    if (view === 'sky') return lookTowards(point)
+    followTo(point)
   }, [following, opened, now, view]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Planet view: makes the satellite at point the centre the camera turns around. Starting (or restart), the camera
+  // goes just above it, looking down at it with the Earth behind; after that it moves as far as the satellite did,
+  // so it keeps the angle and distance the user turned and zoomed to.
+  function followTo(point, restart = false) {
+    const globe = globeRef.current
+    if (!globe || !point || cam.current.view !== 'planet') return
+    const controls = globe.controls()
+    const camera = globe.camera()
+    const c = cam.current
+    c.saved ??= { fov: camera.fov, minDistance: controls.minDistance }
+    if (c.target && !restart) camera.position.add(point.clone().sub(c.target))
+    else camera.position.copy(point).addScaledVector(point.clone().normalize(), FOLLOW_DISTANCE * globe.getGlobeRadius())
+    c.target = point
+    controls.minDistance = 0.5 // about 30 km: close up to the satellite
+    controls.zoomToCursor = false // zooms towards the satellite
+    controls.target.copy(point)
+    camera.lookAt(point)
+    controls.dispatchEvent({ type: 'change' })
+  }
+
+  // Planet view, Follow off: the camera turns around the Earth's centre again, from where it is.
+  function unfollow() {
+    const globe = globeRef.current
+    const c = cam.current
+    if (!globe || c.view !== 'planet' || !c.target) return
+    const controls = globe.controls()
+    const camera = globe.camera()
+    c.target = null
+    controls.minDistance = c.saved.minDistance
+    controls.zoomToCursor = true
+    controls.target.set(0, 0, 0)
+    if (camera.position.length() < controls.minDistance) camera.position.setLength(controls.minDistance)
+    camera.lookAt(0, 0, 0)
+    controls.dispatchEvent({ type: 'change' })
+  }
 
   function chooseView(next) {
     setView(next)
@@ -609,7 +690,7 @@ function GlobeView() {
         onClick={pickDot}
         onPointerMove={(e) => (dragSky(e), hover(e))}
         onPointerLeave={() => ((pointer.current = null), setHovered(null))}
-        style={hovered ? { cursor: 'pointer' } : undefined}
+        style={{ '--sat-size': satSize, cursor: hovered ? 'pointer' : undefined }}
       >
         {hovered && (
           // Drawn over the globe, not as a globe layer: changing a 17,000-point layer on every mouse move is slow.
@@ -659,7 +740,7 @@ function GlobeView() {
             particleLng="lng"
             particleAltitude={altitudeOf}
             particleLabel="name"
-            particlesSize={3}
+            particlesSize={3 * satSize}
             particlesSizeAttenuation={false}
             particlesColor={dotColor}
           />
@@ -691,6 +772,23 @@ function GlobeView() {
           <input type="checkbox" checked={showLine} onChange={(e) => setShowLine(e.target.checked)} />
           Day and night
         </label>
+        <div className="size-control">
+          <label>
+            Satellite size
+            <input
+              type="range"
+              min={SIZE.min}
+              max={SIZE.max}
+              step={SIZE.step}
+              value={satSize}
+              aria-valuetext={`${Math.round(satSize * 100)}%`}
+              onChange={(e) => setSatSize(Number(e.target.value))}
+            />
+          </label>
+          <button type="button" onClick={() => setSatSize(1)} disabled={satSize === 1} title="Back to the usual size">
+            Reset
+          </button>
+        </div>
         {hint && (
           <p className="muted small">
             Tick satellites on the <Link to="/satellites">Satellites</Link> page, or watch some with ☆, to see them here.
@@ -860,7 +958,7 @@ function GlobeView() {
             onClose={closeDetails}
           >
             {view !== 'location' && (
-              <label className="check-label">
+              <label className="check-label" title={view === 'sky' ? 'Turns your view to it' : 'Centres the camera on it; drag to turn around it'}>
                 <input type="checkbox" checked={following} onChange={(e) => setFollowId(e.target.checked ? detailsId : null)} />
                 Follow on the globe
               </label>
