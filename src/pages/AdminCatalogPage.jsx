@@ -30,6 +30,9 @@ export function AdminCatalogPage() {
         <OrbitData />
       </div>
       <div className="card">
+        <Problems />
+      </div>
+      <div className="card">
         <AddSatellite />
       </div>
       <div className="card">
@@ -185,6 +188,68 @@ function OrbitData() {
           </tbody>
         </table>
       </div>
+    </>
+  )
+}
+
+// Satellites users can't see on the globe or in pass predictions, and why. The server checks the whole catalog;
+// asked again after the catalog changes (an update, an added or deleted satellite).
+function Problems() {
+  const [list, setList] = useState(null)
+  const [error, setError] = useState('')
+  const { catalogVersion } = useAppState()
+
+  useEffect(() => {
+    let current = true
+    api('/satellites/problems').then(
+      (problems) => current && (setList(problems), setError('')),
+      (e) => current && setError(e.message),
+    )
+    return () => {
+      current = false
+    }
+  }, [catalogVersion])
+
+  return (
+    <>
+      <h3>Satellites with problems{list && ` (${formatCount(list.length)})`}</h3>
+      <p className="muted">
+        Pass predictions skip all of these, and the globe leaves out those that can't be located. Updating a satellite's
+        group above brings newer orbit data; one that has decayed can be removed below.
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!list && !error && <p className="muted">Checking the catalog…</p>}
+      {list?.length === 0 && <p className="notice">Every satellite can be located.</p>}
+      {list?.length > 0 && (
+        <div className="scroll problems">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>NORAD ID</th>
+                <th>Orbit data</th>
+                <th>Problem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((p) => (
+                <tr key={p.NORAD_CAT_ID}>
+                  <td>{p.OBJECT_NAME}</td>
+                  <td className="mono">{p.NORAD_CAT_ID}</td>
+                  <td className="mono" title={formatTime(p.EPOCH)}>
+                    {p.orbit_age_days} days old
+                  </td>
+                  <td>{p.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   )
 }

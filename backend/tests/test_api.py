@@ -273,3 +273,15 @@ def test_elements_are_revalidated_with_an_etag():
     client.delete("/satellites/25544")
     changed = client.get("/satellites/elements", headers={"If-None-Match": etag})
     assert changed.status_code == 200 and changed.headers["etag"] != etag
+
+
+def test_satellite_problems(make_user):
+    assert client.get("/satellites/problems", params={"at": START}).json() == []  # the seed is fresh on its own day
+    problems = client.get("/satellites/problems", params={"at": "2026-12-20T00:00:00Z"}).json()
+    by_name = {p["OBJECT_NAME"]: p for p in problems}
+    assert by_name["HMU-SAT2"]["problem"] == "cannot_locate" and by_name["HMU-SAT2"]["detail"].startswith("It can't be located")
+    assert by_name["ISS (ZARYA)"]["problem"] == "orbit_data_too_old"
+    ages = [p["orbit_age_days"] for p in problems]
+    assert ages == sorted(ages, reverse=True)  # oldest first
+    assert client.get("/satellites/problems", headers={"Authorization": ""}).status_code == 401
+    assert client.get("/satellites/problems", headers=make_user("alice")).status_code == 403

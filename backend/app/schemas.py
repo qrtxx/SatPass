@@ -101,6 +101,15 @@ class Position(BaseModel):
     orbit_age_days: float
 
 
+class SatelliteProblem(BaseModel):
+    NORAD_CAT_ID: int
+    OBJECT_NAME: str
+    EPOCH: datetime
+    orbit_age_days: float
+    problem: Literal["invalid_elements", "cannot_locate", "orbit_data_too_old"]
+    detail: str = Field(description="What's wrong, in words, e.g. 'it has decayed'")
+
+
 # --- Observers & watchlist ----------------------------------------------------
 
 

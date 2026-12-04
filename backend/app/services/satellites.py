@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import Conflict, NotFound, RuleViolation
 from app.models import SatelliteModel
-from app.schemas import Position, Satellite, SatelliteCreate, SatelliteUpdate, as_utc
+from app.schemas import Position, Satellite, SatelliteCreate, SatelliteProblem, SatelliteUpdate, as_utc
 from app.services import orbit
 
 # Elements get less accurate with age: warn after 3 days, refuse to predict after 30.
@@ -56,6 +56,44 @@ def all_elements(db: Session) -> dict:
         row[epoch] = as_utc(row[epoch]).isoformat().replace("+00:00", "Z")
         rows.append(row)
     return {"fields": ELEMENT_FIELDS, "rows": rows}
+
+
+# SGP4's error codes (python-sgp4 / satellite.js), in words.
+SGP4_ERRORS = {
+    1: "its eccentricity is out of range",
+    2: "its mean motion has fallen below zero",
+    3: "its eccentricity is out of range",
+    4: "its orbit has collapsed",
+    5: "its orbit is below the Earth's surface",
+    6: "it has decayed (fallen out of orbit)",
+}
+
+
+def find_problems(db: Session, at: datetime) -> list[SatelliteProblem]:
+    """Satellites with problems: SGP4 rejects their elements or can't place them at `at` (missing from the globe and
+    passes), or their orbit data is too old for positions and passes. Oldest data first."""
+    columns = [getattr(SatelliteModel, f) for f in ELEMENT_FIELDS]
+    problems = []
+    for sat in db.execute(select(*columns)):
+        age = orbit_age_days(sat, at)
+        rec = orbit.build_satrec(sat)
+        found = None
+        if rec.error:
+            found = ("invalid_elements", f"SGP4 rejects its orbital elements: {SGP4_ERRORS.get(rec.error, f'error {rec.error}')}")
+        elif orbit.ecef_position(rec, at.timestamp()) is None:
+            err = rec.sgp4(*_julian(at))[0]
+            found = ("cannot_locate", f"It can't be located: {SGP4_ERRORS.get(err, f'SGP4 error {err}')}")
+        elif age > MAX_ORBIT_AGE_DAYS:
+            found = ("orbit_data_too_old", f"Its orbit data is {age:.1f} days old (positions and passes stop after {MAX_ORBIT_AGE_DAYS})")
+        if found:
+            problems.append(SatelliteProblem(NORAD_CAT_ID=sat.NORAD_CAT_ID, OBJECT_NAME=sat.OBJECT_NAME, EPOCH=sat.EPOCH,
+                                             orbit_age_days=round(age, 1), problem=found[0], detail=found[1]))  # fmt: skip
+    return sorted(problems, key=lambda p: -p.orbit_age_days)
+
+
+def _julian(at: datetime) -> tuple[float, float]:
+    days, rem = divmod(at.timestamp(), 86400.0)
+    return 2440587.5 + days, rem / 86400.0
 
 
 def get_satellite(db: Session, norad_id: int) -> SatelliteModel:

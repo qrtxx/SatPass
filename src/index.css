@@ -716,6 +716,11 @@ button.danger-solid {
   background: var(--accent);
   color: var(--accent-text);
 }
+/* Admin: the problems table scrolls inside its card when a big catalog has many. */
+.problems {
+  max-height: 420px;
+  overflow-y: auto;
+}
 .plain-list {
   list-style: none;
   padding: 0;

@@ -34,3 +34,24 @@ export function azElOf({ up, north, east }, direction) {
     el: Math.asin(Math.max(-1, Math.min(1, d.dot(up)))) / RAD,
   }
 }
+
+// three-globe's own (lat, lng, altitude) → x, y, z, for a globe of radius 100 (its fixed size).
+export function toCartesian(lat, lng, alt) {
+  const phi = (90 - lat) * RAD
+  const theta = (90 - lng) * RAD
+  const r = 100 * (1 + alt)
+  return [r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta)]
+}
+
+// The small dots between two computed positions: each dot's a (where it was at t0) towards b (where it is at t1), by
+// where `now` falls between them, written into out as x, y, z per dot. If the next positions are late, the dots go
+// on up to half a step past b rather than stopping.
+export function placeDots(dots, t0, t1, now, out) {
+  const f = t1 > t0 ? Math.min(Math.max((now - t0) / (t1 - t0), 0), 1.5) : 0
+  for (let i = 0; i < dots.length; i++) {
+    const { a, b } = dots[i]
+    out[i * 3] = a[0] + (b[0] - a[0]) * f
+    out[i * 3 + 1] = a[1] + (b[1] - a[1]) * f
+    out[i * 3 + 2] = a[2] + (b[2] - a[2]) * f
+  }
+}

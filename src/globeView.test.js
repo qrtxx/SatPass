@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
-import { azElOf, localFrame, lookDirection } from './globeView.js'
+import { azElOf, localFrame, lookDirection, placeDots, toCartesian } from './globeView.js'
 
 // three-globe's polar-to-3D conversion (radius 100), as globe.getCoords() does it.
 function getCoords(lat, lng, alt = 0) {
@@ -49,4 +49,25 @@ test('azElOf undoes lookDirection, near the poles too', () => {
       near(back.el, el, `elevation at ${lat}`)
     }
   }
+})
+
+test('toCartesian matches the globe', () => {
+  const [x, y, z] = toCartesian(43.24, 76.89, 0.06)
+  const c = getCoords(43.24, 76.89, 0.06)
+  near(x, c.x, 'x')
+  near(y, c.y, 'y')
+  near(z, c.z, 'z')
+})
+
+test('placeDots moves each dot from a to b over the step, a little past b if late, never before a', () => {
+  const dots = [{ a: [0, 0, 0], b: [10, 20, 30] }]
+  const out = new Float32Array(3)
+  placeDots(dots, 1000, 3000, 2000, out)
+  assert.deepEqual([...out], [5, 10, 15])
+  placeDots(dots, 1000, 3000, 0, out)
+  assert.deepEqual([...out], [0, 0, 0])
+  placeDots(dots, 1000, 3000, 9000, out) // late: stops half a step past b
+  assert.deepEqual([...out], [15, 30, 45])
+  placeDots(dots, 3000, 3000, 3000, out) // the first positions: nothing to move between yet
+  assert.deepEqual([...out], [0, 0, 0])
 })

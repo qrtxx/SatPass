@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { Link } from 'react-router'
 import { api, formatCount } from './api.js'
 import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './globePick.js'
-import { azElOf, localFrame, lookDirection } from './globeView.js'
+import { azElOf, localFrame, lookDirection, placeDots, toCartesian } from './globeView.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { compass } from './passScan.js'
 import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
@@ -58,7 +58,24 @@ function readSize(key) {
 }
 // Follow (Planet view): the camera starts this far above the satellite (in Earth radii) and turns around it.
 const FOLLOW_DISTANCE = 0.3
-const dotColor = (set) => ORBIT_COLORS[set.orbit]
+// The all-satellites dots are round pictures in their orbit's colour (without a picture the layer draws squares).
+let dotTextures = null
+function dotTexture(set) {
+  dotTextures ??= Object.fromEntries(
+    Object.entries(ORBIT_COLORS).map(([key, color]) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 64
+      const g = canvas.getContext('2d')
+      g.fillStyle = color
+      g.arc(32, 32, 31, 0, 2 * Math.PI)
+      g.fill()
+      const texture = new THREE.CanvasTexture(canvas)
+      texture.colorSpace = THREE.SRGBColorSpace // the same colour as the named markers
+      return [key, texture]
+    }),
+  )
+  return dotTextures[set.orbit]
+}
 
 // Which edge panels are open. Remembered; on a phone they start closed and only one is open at a time.
 const PANELS = ['layers', 'map', 'time', 'legend']
@@ -291,9 +308,9 @@ function GlobeView() {
   // the zoom. Its orbit data may arrive after the info box opens, so this waits for it. Arriving with one open, the
   // view jumps there: a flight would be cut short by the refit below while the page is still settling.
   const opened = detailsId ? records.get(detailsId) : null
-  // Follow: in Planet view the camera turns around the open satellite and moves along with it; in My sky the view
-  // turns to it while it's above the horizon. Over my location has its own centre, so it doesn't follow.
-  const following = followId !== null && followId === detailsId && view !== 'location'
+  // Follow: the camera turns around the open satellite and moves along with it, in Planet view (ticking it in the
+  // other views switches to Planet; choosing another view turns it off).
+  const following = followId !== null && followId === detailsId && view === 'planet'
   useEffect(() => {
     if (!following) unfollow()
   }, [following]) // eslint-disable-line react-hooks/exhaustive-deps -- before the centring below, which needs the Earth's centre back
@@ -394,6 +411,7 @@ function GlobeView() {
   function look() {
     const globe = globeRef.current
     const { frame, sky } = cam.current
+    if (!globe || !frame) return // the globe isn't there yet
     const camera = globe.camera()
     camera.lookAt(camera.position.clone().add(lookDirection(frame, sky.az, sky.el)))
     globe.controls().dispatchEvent({ type: 'change' })
@@ -435,14 +453,6 @@ function GlobeView() {
     return new THREE.Vector3(p.x, p.y, p.z)
   }
 
-  // Follow, every second: My sky turns to the satellite; Planet moves the camera along with it.
-  useEffect(() => {
-    const point = following ? satPoint(opened, new Date(now)) : null
-    if (!point) return
-    if (view === 'sky') return lookTowards(point)
-    followTo(point)
-  }, [following, opened, now, view]) // eslint-disable-line react-hooks/exhaustive-deps
-
   // Planet view: makes the satellite at point the centre the camera turns around. Starting (or restart), the camera
   // goes just above it, looking down at it with the Earth behind; after that it moves as far as the satellite did,
   // so it keeps the angle and distance the user turned and zoomed to.
@@ -479,7 +489,38 @@ function GlobeView() {
     controls.dispatchEvent({ type: 'change' })
   }
 
+  // Smooth motion. React redraws the satellites once a second (the small dots every 2 s); in between, every frame
+  // moves the named markers to where their satellites are now, the small dots along their way to their next
+  // positions, and the camera along with a followed satellite.
+  const live = useRef({ following: false, opened: null, particlesData: NO_PARTICLES })
+  useEffect(() => {
+    let raf = 0
+    const step = () => {
+      raf = requestAnimationFrame(step)
+      const globe = globeRef.current
+      if (!globe) return
+      const time = new Date()
+      for (const d of markerData.values()) {
+        const obj = d.__threeObjHtml // the marker's 3D object, which three-globe keeps on its data
+        const pos = obj && positionAt(d.satrec, time)
+        if (pos) Object.assign(obj.position, globe.getCoords(pos.lat, pos.lng, altitudeOf(pos)))
+      }
+      const { following: follow, opened: rec, particlesData: sets } = live.current
+      if (follow) followTo(satPoint(rec, time))
+      for (const set of sets) {
+        const attr = set.__threeObjParticles?.geometry.attributes.position // likewise for each set of dots
+        if (!attr || attr.count !== set.length) continue
+        placeDots(set, set.t0, set.t1, time.getTime(), attr.array)
+        attr.needsUpdate = true
+      }
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- one loop; it reads the current values from live
+
   function chooseView(next) {
+    if (!globeRef.current || !size.width) return // not before the globe is drawn: it sets the camera up
+    if (next !== 'planet') setFollowId(null)
     setView(next)
     applyView(next, true)
   }
@@ -543,6 +584,7 @@ function GlobeView() {
     name: r.sat.OBJECT_NAME,
     watched: watchlist.includes(r.sat.NORAD_CAT_ID),
     orbit: orbitKey(r.sat),
+    satrec: r.satrec,
     pos: positionAt(r.satrec, new Date(now)),
   }))
   const located = positions.filter((p) => p.pos)
@@ -597,7 +639,7 @@ function GlobeView() {
     const isSelected = p.id === detailsId
     const key = `${p.id}:${p.watched}:${isSelected}` // a new marker when its ★ or selection changes
     const d = markerData.get(key) ?? { id: p.id, name: p.name, watched: p.watched, selected: isSelected, orbit: p.orbit }
-    markerData.set(key, Object.assign(d, p.pos))
+    markerData.set(key, Object.assign(d, p.pos, { satrec: p.satrec })) // satrec: moved every frame, below
     return d
   })
   if (markerData.size > satellites.length) {
@@ -617,11 +659,15 @@ function GlobeView() {
   // One set of dots per kind of orbit, each set in its colour (the layer colours whole sets).
   const particlesData = useMemo(() => {
     if (!all.particles) return NO_PARTICLES
-    const sets = ORBITS.map(({ key }) => Object.assign([], { orbit: key }))
+    const { t0, t1 } = all.particles // the time span the dots move over (see useAllSatellites)
+    const sets = ORBITS.map(({ key }) => Object.assign([], { orbit: key, t0, t1 }))
     const index = Object.fromEntries(ORBITS.map(({ key }, i) => [key, i]))
     for (const p of all.particles) sets[index[p.orbit]].push(p)
     return sets
   }, [all.particles])
+  useEffect(() => {
+    live.current = { following, opened, particlesData } // for the frame loop above
+  })
 
   // The all-satellites dots are a few pixels wide, so the one nearest the cursor within 16 px (24 px on touch
   // screens) counts as pointed at, skipping dots behind the Earth: it's highlighted on hover and opened on click.
@@ -740,9 +786,9 @@ function GlobeView() {
             particleLng="lng"
             particleAltitude={altitudeOf}
             particleLabel="name"
-            particlesSize={3 * satSize}
+            particlesSize={4 * satSize}
             particlesSizeAttenuation={false}
-            particlesColor={dotColor}
+            particlesTexture={dotTexture}
           />
         )}
       </div>
@@ -957,12 +1003,17 @@ function GlobeView() {
             onToggle={app.toggleSelected}
             onClose={closeDetails}
           >
-            {view !== 'location' && (
-              <label className="check-label" title={view === 'sky' ? 'Turns your view to it' : 'Centres the camera on it; drag to turn around it'}>
-                <input type="checkbox" checked={following} onChange={(e) => setFollowId(e.target.checked ? detailsId : null)} />
-                Follow on the globe
-              </label>
-            )}
+            <label className="check-label" title="Centres the camera on it in Planet view; drag to turn around it">
+              <input
+                type="checkbox"
+                checked={following}
+                onChange={(e) => {
+                  if (e.target.checked && view !== 'planet') chooseView('planet')
+                  setFollowId(e.target.checked ? detailsId : null)
+                }}
+              />
+              Follow on the globe
+            </label>
           </SatelliteDetails>
         </div>
       )}
@@ -991,12 +1042,15 @@ function GlobePanel({ title, icon, place, open, onToggle, children }) {
 // "Show all satellites": downloads every satellite's elements once and propagates them in a Web Worker every 2 s
 // (paused while the tab is hidden). Turning it off, or leaving the page, stops the worker. Only the satellites the
 // shared filter lets through are loaded; changing it restarts the worker with the new set.
+// The small dots: positions are computed this often, each time for this far ahead, and frames move the dots between.
+const STEP_MS = 2000
+
 function useAllSatellites(filter) {
   const [on, setOn] = useState(false)
   const [elements, setElements] = useState(null)
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(null) // { ids, names, failed }
-  const [positions, setPositions] = useState(null)
+  const [particles, setParticles] = useState(null) // the dots, each moving from a to b over particles.t0 → t1
 
   useEffect(() => {
     if (!on || elements) return
@@ -1016,47 +1070,56 @@ function useAllSatellites(filter) {
     if (!on || !rows) return
     const worker = new Worker(new URL('./allSatellites.worker.js', import.meta.url), { type: 'module' })
     let logged = false
-    let ready = false
+    let ids = null
+    let names = null
     let busy = false // a tick is being computed: don't queue another one behind it (slow phones)
+    let lead = 0 // the first positions are for now, the rest STEP_MS ahead, for the dots to move towards
+    let last = null // { time, at: Map id → { lat, lng, altKm, b } }: the previous positions
     const tick = () => {
-      if (!ready || busy || document.visibilityState !== 'visible') return
+      if (!ids || busy || document.visibilityState !== 'visible') return
       busy = true
-      worker.postMessage({ type: 'tick', time: Date.now() })
+      worker.postMessage({ type: 'tick', time: Date.now() + lead })
+      lead = STEP_MS
     }
     worker.onmessage = ({ data: msg }) => {
       if (msg.type === 'loaded') {
+        ;({ ids, names } = msg)
         setLoaded(msg)
-        ready = true
         tick()
       } else if (msg.type === 'positions') {
         busy = false
         if (!logged) console.info(`All satellites: ${msg.data.length / 3} propagated in ${Math.round(msg.ms)} ms`)
         logged = true
-        setPositions(msg.data)
+        // Each dot starts where the previous positions put it (unless those are old: the tab was hidden).
+        const from = last && msg.time - last.time < 3 * STEP_MS ? last : null
+        const at = new Map()
+        const list = Object.assign([], { t0: from ? from.time : msg.time, t1: msg.time })
+        const data = msg.data
+        for (let i = 0; i < ids.length; i++) {
+          const [lat, lng, altKm] = [data[i * 3], data[i * 3 + 1], data[i * 3 + 2]]
+          if (Number.isNaN(lat)) continue
+          const id = ids[i]
+          const now = { lat, lng, altKm, b: toCartesian(lat, lng, altKm / EARTH_KM) }
+          at.set(id, now)
+          const was = from?.at.get(id) ?? now
+          // lat, lng, altKm: where it is at t0 (for the layer and the hover); a → b: its way over the step
+          list.push({ id, name: names[i], orbit: orbitOf.get(id), lat: was.lat, lng: was.lng, altKm: was.altKm, a: was.b, b: now.b })
+        }
+        last = { time: msg.time, at }
+        setParticles(list)
+        if (!from) tick() // right away: the positions ahead, to move towards
       }
     }
     worker.onerror = (e) => setError(e.message || "Couldn't compute the satellites' positions")
     worker.postMessage({ type: 'load', fields: elements.fields, rows })
-    const timer = setInterval(tick, 2000)
+    const timer = setInterval(tick, STEP_MS)
     return () => {
       clearInterval(timer)
       worker.terminate()
       setLoaded(null)
-      setPositions(null)
+      setParticles(null)
     }
   }, [on, rows]) // eslint-disable-line react-hooks/exhaustive-deps -- elements.fields changes with rows
-
-  const particles = useMemo(() => {
-    if (!loaded || !positions) return null
-    const list = []
-    for (let i = 0; i < loaded.ids.length; i++) {
-      const lat = positions[i * 3]
-      if (Number.isNaN(lat)) continue
-      const id = loaded.ids[i]
-      list.push({ id, name: loaded.names[i], orbit: orbitOf.get(id), lat, lng: positions[i * 3 + 1], altKm: positions[i * 3 + 2] })
-    }
-    return list
-  }, [loaded, positions, orbitOf])
 
   let status = 'Loading…'
   if (error) status = error

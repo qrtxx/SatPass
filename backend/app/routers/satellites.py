@@ -1,13 +1,23 @@
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
 
 from app.db import DbSession
 from app.dependencies import require_admin
-from app.schemas import ErrorResponse, ImportRequest, ImportStatus, Position, Satellite, SatelliteCreate, SatelliteUpdate
+from app.schemas import (
+    ErrorResponse,
+    ImportRequest,
+    ImportStatus,
+    Position,
+    Satellite,
+    SatelliteCreate,
+    SatelliteProblem,
+    SatelliteUpdate,
+    as_utc,
+)
 from app.services import catalog_import
 from app.services import satellites as service
 from app.services.celestrak import Fetcher, get_fetcher
@@ -114,6 +124,19 @@ def import_catalog(
 )
 def import_status():
     return catalog_import.latest
+
+
+@router.get(
+    "/problems",
+    dependencies=ADMIN_ONLY,
+    response_model=list[SatelliteProblem],
+    summary="Satellites with problems: rejected or unlocatable orbits, or orbit data too old",
+    description="Pass predictions skip all of these; the globe leaves out those that can't be located. Updating the "
+    "satellite's group from CelesTrak usually fixes old data; a decayed satellite can be removed.",
+    responses=ADMIN_RESPONSES,
+)
+def satellite_problems(db: DbSession, at: datetime | None = Query(None, description="UTC time, defaults to now")):
+    return service.find_problems(db, as_utc(at) if at else datetime.now(timezone.utc))
 
 
 @router.get("/{norad_id}", response_model=Satellite, responses=NOT_FOUND)
