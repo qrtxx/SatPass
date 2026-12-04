@@ -8,7 +8,7 @@ import { azElOf, localFrame, lookDirection } from './globeView.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { compass } from './passScan.js'
 import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
-import { countRows, filterRows } from './satelliteFilter.js'
+import { countRows, filterRows, ORBITS, orbitKey } from './satelliteFilter.js'
 import SatelliteFilter from './SatelliteFilter.jsx'
 import { useAppState } from './useAppState.js'
 import SatelliteDetails from './SatelliteDetails.jsx'
@@ -37,14 +37,14 @@ export default function Globe() {
 
 // The globe has its own colours, the same in both site themes: it always sits on dark "space".
 const GLOBE_COLORS = {
-  orbit: '#6fe3a599', // 60%
-  marker: '#a8f0c8',
   place: '#ffcf5a',
   line: '#ffcf5ab3', // 70%
-  dot: '#c2c8d6',
 }
+// Satellites are coloured by their kind of orbit (orbitKey: the filter's Low, Medium, Geostationary).
+const ORBIT_COLORS = { low: '#6fe3a5', medium: '#7fb8ff', geo: '#f29cf0' }
+const ORBIT_LEGEND = { low: 'low orbit (up to 2,000 km)', medium: 'medium or elliptical orbit', geo: 'geostationary' }
 const placeColor = () => GLOBE_COLORS.place
-const dotColor = () => GLOBE_COLORS.dot
+const dotColor = (set) => ORBIT_COLORS[set.orbit]
 
 // Which edge panels are open. Remembered; on a phone they start closed and only one is open at a time.
 const PANELS = ['layers', 'map', 'time', 'legend']
@@ -202,6 +202,7 @@ function GlobeView() {
     el.className = d.selected ? 'globe-sat selected' : 'globe-sat'
     el.dataset.id = d.id // for the hover tooltip
     el.setAttribute('aria-hidden', 'true') // the table under the globe lists the same satellites and links
+    el.style.setProperty('--orbit', ORBIT_COLORS[d.orbit])
     el.innerHTML = '<span class="globe-sat-dot"></span><span class="globe-sat-name"></span>'
     el.lastChild.textContent = d.watched ? `★ ${d.name}` : d.name
     el.addEventListener('click', (e) => {
@@ -460,6 +461,7 @@ function GlobeView() {
     id: r.sat.NORAD_CAT_ID,
     name: r.sat.OBJECT_NAME,
     watched: watchlist.includes(r.sat.NORAD_CAT_ID),
+    orbit: orbitKey(r.sat),
     pos: positionAt(r.satrec, new Date(now)),
   }))
   const located = positions.filter((p) => p.pos)
@@ -467,7 +469,10 @@ function GlobeView() {
 
   const shownKey = shown.map((r) => r.sat.NORAD_CAT_ID).join(',')
   const rings = useMemo(
-    () => shown.map((r) => orbitRing(r.satrec, new Date(ringTime))).filter((ring) => ring.length > 1),
+    () =>
+      shown
+        .map((r) => ({ points: orbitRing(r.satrec, new Date(ringTime)), color: `${ORBIT_COLORS[orbitKey(r.sat)]}99` })) // 60%
+        .filter((ring) => ring.points.length > 1),
     [shownKey, ringTime], // eslint-disable-line react-hooks/exhaustive-deps
   )
   // The Sun's time: now, or a moment chosen in the Time panel, or one that ▶ moves an hour a second. Only day and
@@ -510,7 +515,7 @@ function GlobeView() {
   const satellites = located.map((p) => {
     const isSelected = p.id === detailsId
     const key = `${p.id}:${p.watched}:${isSelected}` // a new marker when its ★ or selection changes
-    const d = markerData.get(key) ?? { id: p.id, name: p.name, watched: p.watched, selected: isSelected }
+    const d = markerData.get(key) ?? { id: p.id, name: p.name, watched: p.watched, selected: isSelected, orbit: p.orbit }
     markerData.set(key, Object.assign(d, p.pos))
     return d
   })
@@ -523,12 +528,19 @@ function GlobeView() {
   const points = useMemo(() => (placeName ? [{ lat: latitude, lng: longitude, name: placeName }] : []), [latitude, longitude, placeName])
   const paths = useMemo(
     () => [
-      ...rings.map((points) => ({ points, color: GLOBE_COLORS.orbit })),
+      ...rings,
       ...(showLine ? [{ points: dayNight, color: GLOBE_COLORS.line }] : []),
     ],
     [rings, dayNight, showLine],
   )
-  const particlesData = useMemo(() => (all.particles ? [all.particles] : NO_PARTICLES), [all.particles])
+  // One set of dots per kind of orbit, each set in its colour (the layer colours whole sets).
+  const particlesData = useMemo(() => {
+    if (!all.particles) return NO_PARTICLES
+    const sets = ORBITS.map(({ key }) => Object.assign([], { orbit: key }))
+    const index = Object.fromEntries(ORBITS.map(({ key }, i) => [key, i]))
+    for (const p of all.particles) sets[index[p.orbit]].push(p)
+    return sets
+  }, [all.particles])
 
   // The all-satellites dots are a few pixels wide, so the one nearest the cursor within 16 px (24 px on touch
   // screens) counts as pointed at, skipping dots behind the Earth: it's highlighted on hover and opened on click.
@@ -761,20 +773,17 @@ function GlobeView() {
 
       <GlobePanel title="Legend" icon="ⓘ" place="bottom-left" open={panels.legend} onToggle={() => togglePanel('legend')}>
         <ul className="globe-legend">
-          <li>
-            <span className="legend-swatch" style={{ color: GLOBE_COLORS.marker }}>
-              ●
-            </span>{' '}
-            ticked and watched (★) satellites, with their orbits
-          </li>
-          {all.on && (
-            <li>
-              <span className="legend-swatch" style={{ color: GLOBE_COLORS.dot }}>
+          {ORBITS.map(({ key }) => (
+            <li key={key}>
+              <span className="legend-swatch" style={{ color: ORBIT_COLORS[key] }}>
                 ●
               </span>{' '}
-              every other satellite
+              {ORBIT_LEGEND[key]}
             </li>
-          )}
+          ))}
+          <li className="muted">
+            Named dots: ticked and watched (★) satellites, with their orbits{all.on ? '; small dots: all the others' : ''}.
+          </li>
           {placeName && (
             <li>
               <span className="legend-swatch" style={{ color: GLOBE_COLORS.place }}>
@@ -898,6 +907,12 @@ function useAllSatellites(filter) {
 
   const rows = useMemo(() => elements && filterRows(filter, elements.fields, elements.rows), [elements, filter])
   const counts = useMemo(() => elements && countRows(elements.fields, elements.rows), [elements])
+  // Each satellite's kind of orbit, for its colour.
+  const orbitOf = useMemo(() => {
+    if (!elements) return new Map()
+    const [id, mm, ecc] = ['NORAD_CAT_ID', 'MEAN_MOTION', 'ECCENTRICITY'].map((f) => elements.fields.indexOf(f))
+    return new Map(elements.rows.map((r) => [r[id], orbitKey({ MEAN_MOTION: r[mm], ECCENTRICITY: r[ecc] })]))
+  }, [elements])
 
   useEffect(() => {
     if (!on || !rows) return
@@ -939,10 +954,11 @@ function useAllSatellites(filter) {
     for (let i = 0; i < loaded.ids.length; i++) {
       const lat = positions[i * 3]
       if (Number.isNaN(lat)) continue
-      list.push({ id: loaded.ids[i], name: loaded.names[i], lat, lng: positions[i * 3 + 1], altKm: positions[i * 3 + 2] })
+      const id = loaded.ids[i]
+      list.push({ id, name: loaded.names[i], orbit: orbitOf.get(id), lat, lng: positions[i * 3 + 1], altKm: positions[i * 3 + 2] })
     }
     return list
-  }, [loaded, positions])
+  }, [loaded, positions, orbitOf])
 
   let status = 'Loading…'
   if (error) status = error

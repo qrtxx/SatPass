@@ -954,7 +954,7 @@ textarea {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  color: #a8f0c8;
+  color: var(--orbit, #a8f0c8); /* the satellite's orbit colour, set on the marker */
   font-size: 0.8rem;
   pointer-events: auto;
   cursor: pointer;
@@ -982,8 +982,8 @@ textarea {
   height: 11px;
   transition: transform 0.1s;
   border-radius: 50%;
-  background: #a8f0c8;
-  box-shadow: 0 0 6px #3ccf86;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
 }
 /* The all-satellites dot under the cursor: bigger and brighter, with its name. Positioned by the page over the
    globe's canvas (its centre on the dot). */
