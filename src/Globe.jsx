@@ -58,6 +58,9 @@ function readSize(key) {
 }
 // Follow (Planet view): the camera starts this far above the satellite (in Earth radii) and turns around it.
 const FOLLOW_DISTANCE = 0.3
+// The closest the camera gets to a satellite (globe units; the radius is 100), about 4.5 km. Any nearer and the
+// marker vanishes: the HTML layer hides whatever is nearer than the camera's near plane (0.05, globe.gl's).
+const SAT_CLOSEST = 0.07
 // The all-satellites dots are round pictures in their orbit's colour (without a picture the layer draws squares).
 let dotTextures = null
 function dotTexture(set) {
@@ -255,8 +258,8 @@ function GlobeView() {
     })
     // The marker sits over the canvas, so a wheel turned over it would never reach the camera controls (and
     // zooming stopped dead whenever the pointer was on a satellite, as it is right after one is centred).
-    // Over a satellite, a notch goes a fifth of the way to it: the usual fifth of the height above the Earth
-    // flew straight past a far one (MMS 1: 770 units off, notches of 450).
+    // Over a satellite, a notch goes a fifth of the way to it (stopping SAT_CLOSEST short): the usual fifth of the
+    // height above the Earth flew straight past a far one (MMS 1: 770 units off, notches of 450).
     el.addEventListener('wheel', (e) => {
       e.preventDefault()
       const globe = globeRef.current
@@ -267,7 +270,8 @@ function GlobeView() {
       if (obj && controls.zoomToCursor) {
         const toTarget = camera.position.distanceTo(controls.target)
         const toSat = camera.position.distanceTo(obj.getWorldPosition(new THREE.Vector3()))
-        controls.zoomSpeed = zoomSpeedFor(toTarget, Math.max(toTarget - toSat, 0))
+        const stop = e.deltaY < 0 ? SAT_CLOSEST : 0 // zooming out from right next to it still works
+        controls.zoomSpeed = zoomSpeedFor(toTarget, Math.min(Math.max(toTarget - toSat + stop, 0), toTarget))
       }
       globe.renderer().domElement.dispatchEvent(new WheelEvent('wheel', e))
     }, { passive: false })
@@ -491,7 +495,7 @@ function GlobeView() {
     if (c.target && !restart) camera.position.add(point.clone().sub(c.target))
     else camera.position.copy(point).addScaledVector(point.clone().normalize(), FOLLOW_DISTANCE * globe.getGlobeRadius())
     c.target = point
-    controls.minDistance = 0.5 // about 30 km: close up to the satellite
+    controls.minDistance = SAT_CLOSEST // right up to the satellite
     controls.zoomToCursor = false // zooms towards the satellite
     controls.target.copy(point)
     camera.lookAt(point)
