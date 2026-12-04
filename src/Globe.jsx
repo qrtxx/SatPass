@@ -253,6 +253,12 @@ function GlobeView() {
       e.stopPropagation() // handled here, not by the "nearest dot" pick below
       open.current(d.id)
     })
+    // The marker sits over the canvas, so a wheel turned over it would never reach the camera controls (and
+    // zooming stopped dead whenever the pointer was on a satellite, as it is right after one is centred).
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault()
+      globeRef.current?.renderer().domElement.dispatchEvent(new WheelEvent('wheel', e))
+    }, { passive: false })
     return el
   }, [])
 
@@ -519,7 +525,15 @@ function GlobeView() {
       for (const line of lines) if (line.ring && line.__threeObjPath) line.__threeObjPath.rotation.y = turn
       if (follow) followTo(satPoint(rec, time))
       for (const set of sets) {
-        const attr = set.__threeObjParticles?.geometry.attributes.position // likewise for each set of dots
+        const dots = set.__threeObjParticles // likewise for each set of dots
+        if (dots && dots.material.depthWrite) {
+          // Far away, overlapping dots are nearly the same distance off and the depth buffer can't tell them
+          // apart, so which one shows changed from frame to frame (flicker). They now just paint in order, after
+          // the globe, which still hides the ones behind it.
+          dots.material.depthWrite = false
+          dots.renderOrder = 1
+        }
+        const attr = dots?.geometry.attributes.position
         if (!attr || attr.count !== set.length) continue
         placeDots(set, set.t0, set.t1, time.getTime(), attr.array)
         attr.needsUpdate = true
