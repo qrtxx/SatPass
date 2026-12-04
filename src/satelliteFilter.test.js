@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { constellationKey, countRows, DEFAULT_FILTER, filterRows, matches, orbitKey, readFilter } from './satelliteFilter.js'
+import { constellationKey, countRows, DEFAULT_FILTER, filterRows, matches, matchesSearch, orbitKey, readFilter } from './satelliteFilter.js'
 
 const FIELDS = ['NORAD_CAT_ID', 'OBJECT_NAME', 'MEAN_MOTION', 'ECCENTRICITY']
 const ROWS = [
@@ -44,4 +44,14 @@ test('readFilter falls back to the default for missing or bad saved values', () 
   assert.deepEqual(readFilter('{bad'), DEFAULT_FILTER)
   assert.deepEqual(readFilter('{"hidden":"starlink"}'), DEFAULT_FILTER)
   assert.deepEqual(readFilter('{"hidden":["starlink","nope"]}'), { hidden: ['starlink'] })
+})
+
+test('matchesSearch: part of the name in any case, or the exact NORAD ID, like the API', () => {
+  const iss = { OBJECT_NAME: 'ISS (ZARYA)', NORAD_CAT_ID: 25544 }
+  assert.ok(matchesSearch(iss, ''))
+  assert.ok(matchesSearch(iss, 'zar'))
+  assert.ok(matchesSearch(iss, ' 25544 '))
+  assert.ok(!matchesSearch(iss, '2554')) // a NORAD ID must match exactly
+  assert.ok(!matchesSearch(iss, 'hubble'))
+  assert.ok(matchesSearch({ OBJECT_NAME: 'STARLINK-1007', NORAD_CAT_ID: 44713 }, '1007')) // digits in the name count too
 })

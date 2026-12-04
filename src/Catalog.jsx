@@ -1,26 +1,37 @@
 import { useEffect, useState } from 'react'
-import { apiPage, daysSince, formatCount, MAX_SELECTED } from './api.js'
+import { api, apiPage, daysSince, formatCount, MAX_SELECTED } from './api.js'
+import { matchesSearch } from './satelliteFilter.js'
 import WatchButton from './WatchButton.jsx'
 
 const PAGE = 50
 
-// query, page (0-based), onSearch and onPage come from the page, which keeps them in the URL.
-export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen, version, query, page, onSearch, onPage }) {
+// query, page (0-based), watched, onSearch, onPage and onWatched come from the page, which keeps them in the URL.
+// observer: the chosen location, whose watchlist "Watched" shows (none when logged out or without locations).
+export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen, version, query, page, watched, observer, onSearch, onPage, onWatched }) {
   const [result, setResult] = useState(null) // { items, total }
   const [error, setError] = useState('')
+  const watchedFrom = watched && observer ? observer.id : null
+  const watchKey = observer?.watchlist.join() // a ☆ clicked here changes the watched list
 
   useEffect(() => {
     let current = true
-    const params = new URLSearchParams({ limit: PAGE, offset: page * PAGE })
-    if (query) params.set('search', query)
-    apiPage(`/satellites?${params}`).then(
-      (r) => current && (setResult(r), setError('')),
-      (e) => current && setError(e.message),
-    )
+    const show = (r) => current && (setResult(r), setError(''))
+    const fail = (e) => current && setError(e.message)
+    if (watchedFrom) {
+      // At most 10, so one request and the search done here, without pages.
+      api(`/observers/${watchedFrom}/watchlist`).then((sats) => {
+        const items = sats.filter((s) => matchesSearch(s, query)).sort((a, b) => a.OBJECT_NAME.localeCompare(b.OBJECT_NAME))
+        show({ items, total: items.length })
+      }, fail)
+    } else {
+      const params = new URLSearchParams({ limit: PAGE, offset: page * PAGE })
+      if (query) params.set('search', query)
+      apiPage(`/satellites?${params}`).then(show, fail)
+    }
     return () => {
       current = false // ignore answers to an older search or page
     }
-  }, [query, page, version])
+  }, [query, page, version, watchedFrom, watchKey])
 
   const full = selected.size >= MAX_SELECTED
   const from = page * PAGE + 1
@@ -45,6 +56,12 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
           </label>
           <button>Search</button>
         </form>
+        {observer && (
+          <label className="check-label">
+            <input type="checkbox" checked={watched} onChange={(e) => onWatched(e.target.checked)} />
+            Watched from {observer.name} ({observer.watchlist.length})
+          </label>
+        )}
       </div>
 
       <div className="selection-bar" aria-live="polite">
@@ -63,7 +80,15 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
       {error && <p className="error">{error}</p>}
 
       {result && result.total === 0 ? (
-        <p className="empty">{query ? `No satellites match “${query}”.` : 'The catalog is empty. An administrator can load satellites on the Admin › Catalog page.'}</p>
+        <p className="empty">
+          {watchedFrom
+            ? query
+              ? `No watched satellites match “${query}”.`
+              : `Nothing is watched from ${observer.name} yet: ☆ a satellite to watch it.`
+            : query
+              ? `No satellites match “${query}”.`
+              : 'The catalog is empty. An administrator can load satellites on the Admin › Catalog page.'}
+        </p>
       ) : (
         <div className="scroll">
           <table>
@@ -110,7 +135,7 @@ export default function Catalog({ selected, onToggle, onClear, onPredict, onOpen
         </div>
       )}
 
-      {result && result.total > 0 && (
+      {result && result.total > 0 && !watchedFrom && (
         <div className="pager">
           <button disabled={page === 0} onClick={() => onPage(page - 1)}>
             ‹ Previous

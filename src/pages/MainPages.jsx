@@ -13,13 +13,15 @@ export function SatellitesPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
 
-  // The search and page live in the URL (?q=starlink&page=3), so they survive leaving the page and can be shared.
+  // The search, page and Watched live in the URL (?q=starlink&page=3, ?watched=1), so they survive leaving the page
+  // and can be shared.
   const query = params.get('q') ?? ''
+  const watched = params.get('watched') === '1'
   const pageNumber = Number(params.get('page') ?? 1)
   const page = Number.isInteger(pageNumber) && pageNumber >= 1 ? pageNumber - 1 : 0
 
   // Remember the search and page for the navbar's Satellites link.
-  const remembered = new URLSearchParams({ ...(query && { q: query }), ...(page > 0 && { page: page + 1 }) }).toString()
+  const remembered = new URLSearchParams({ ...(query && { q: query }), ...(page > 0 && { page: page + 1 }), ...(watched && { watched: 1 }) }).toString()
   const { setCatalogSearch } = app
   useEffect(() => {
     setCatalogSearch(remembered ? `?${remembered}` : '')
@@ -55,8 +57,11 @@ export function SatellitesPage() {
         version={app.catalogVersion}
         query={query}
         page={page}
+        watched={watched}
+        observer={app.observer}
         onSearch={(q) => update({ q, page: null })}
         onPage={(index) => update({ page: index > 0 ? index + 1 : null })}
+        onWatched={(on) => update({ watched: on ? '1' : null, page: null })}
       />
     </>
   )

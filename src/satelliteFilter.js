@@ -66,3 +66,11 @@ export function readFilter(text) {
   }
   return DEFAULT_FILTER
 }
+
+// The catalog search, as the API does it (services/satellites.py): part of the name, any case, or the exact NORAD ID.
+// For lists searched in the browser, such as the watched satellites.
+export function matchesSearch(sat, query) {
+  const q = query.trim()
+  if (!q) return true
+  return sat.OBJECT_NAME.toLowerCase().includes(q.toLowerCase()) || (/^\d{1,9}$/.test(q) && sat.NORAD_CAT_ID === Number(q))
+}
