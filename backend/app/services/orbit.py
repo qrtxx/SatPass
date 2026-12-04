@@ -80,12 +80,18 @@ def subpoint(rec: Satrec, ts: float) -> tuple[float, float, float] | None:
     return math.degrees(lat), math.degrees(math.atan2(y, x)), altitude
 
 
+def observer_ecef(lat: float, lon: float, height_km: float) -> tuple[float, float, float]:
+    """The observer's Earth-fixed position in km (WGS84)."""
+    la, lo = math.radians(lat), math.radians(lon)
+    n = WGS84_A / math.sqrt(1 - WGS84_E2 * math.sin(la) ** 2)
+    return (n + height_km) * math.cos(la) * math.cos(lo), (n + height_km) * math.cos(la) * math.sin(lo), (n * (1 - WGS84_E2) + height_km) * math.sin(la)
+
+
 def observer_look(lat: float, lon: float, height_km: float) -> Callable[[tuple[float, float, float]], tuple[float, float]]:
     """Returns look(point) -> (azimuth, elevation) of any Earth-fixed point (a satellite, the Sun) seen from the observer."""
     la, lo = math.radians(lat), math.radians(lon)
     sin_la, cos_la, sin_lo, cos_lo = math.sin(la), math.cos(la), math.sin(lo), math.cos(lo)
-    n = WGS84_A / math.sqrt(1 - WGS84_E2 * sin_la**2)
-    ox, oy, oz = (n + height_km) * cos_la * cos_lo, (n + height_km) * cos_la * sin_lo, (n * (1 - WGS84_E2) + height_km) * sin_la
+    ox, oy, oz = observer_ecef(lat, lon, height_km)
 
     def look(p: tuple[float, float, float]) -> tuple[float, float]:
         rx, ry, rz = p[0] - ox, p[1] - oy, p[2] - oz
@@ -113,6 +119,10 @@ def observer_view(rec: Satrec, lat: float, lon: float, height_km: float) -> Look
 # --- Sun and naked-eye visibility -------------------------------------------------------------------------
 
 SUN_LIMIT_DEG = -6.0  # civil twilight: the sky is dark enough below this
+# Further away than this a satellite is too faint to see, however sunlit: the elements don't say how big or bright
+# it is, but the ISS is within 1,400 km even low in the sky, while GPS, geostationary and MMS satellites (20,000 to
+# 170,000 km) are around magnitude 10 to 16, far past the naked eye's 6.
+MAX_VISIBLE_KM = 3000.0
 AU_KM = 149_597_870.7
 
 
@@ -140,13 +150,13 @@ def is_sunlit(sat: tuple[float, float, float], sun: tuple[float, float, float]) 
     return math.dist(sat, (along * s[0], along * s[1], along * s[2])) > EARTH_RADIUS_KM
 
 
-def pass_is_visible(rise: float, set_: float, min_elevation: float, sample: Callable[[float], tuple[float, bool, float]]) -> bool:
-    """Visible if at one moment the satellite is high enough, sunlit, and the observer's sky is dark.
-    sample(ts) -> (satellite elevation, sunlit, sun elevation), checked every PEAK_STEP_S seconds."""
+def pass_is_visible(rise: float, set_: float, min_elevation: float, sample: Callable[[float], tuple[float, bool, float, float]]) -> bool:
+    """Visible if at one moment the satellite is high enough, sunlit, near enough, and the observer's sky is dark.
+    sample(ts) -> (satellite elevation, sunlit, sun elevation, distance in km), checked every PEAK_STEP_S seconds."""
     t = rise
     while t <= set_:
-        elevation, sunlit, sun_elevation = sample(t)
-        if elevation >= min_elevation and sunlit and sun_elevation < SUN_LIMIT_DEG:
+        elevation, sunlit, sun_elevation, distance = sample(t)
+        if elevation >= min_elevation and sunlit and sun_elevation < SUN_LIMIT_DEG and distance <= MAX_VISIBLE_KM:
             return True
         t += PEAK_STEP_S
     return False

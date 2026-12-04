@@ -259,7 +259,7 @@ export default function Passes({ observer, observersLoaded, source, onSourceChan
           <p>
             <b>{formatCount(report.passes.length)}</b>{' '}
             {report.satellites != null ? `visible passes of ${formatCount(report.satellites)} satellites` : 'passes'} between {formatTime(report.start)} and {formatTime(report.end)}, peaking at least {report.min_elevation_deg}° high. Times are local. Visible means you can see it with the naked eye: it's in sunlight while your
-            sky is dark.
+            sky is dark, and within 3,000 km (further away, it's too faint).
           </p>
           {mergeWarnings(report.warnings).map((w) => (
             <p key={w} className="warning">

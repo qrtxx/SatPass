@@ -92,6 +92,6 @@ def get_passes(
     norad_id: list[int] | None = Query(
         None, max_length=MAX_SELECTED, description=f"Satellites to predict for (repeat the parameter, up to {MAX_SELECTED}); defaults to the watchlist"
     ),
-    visible_only: bool = Query(False, description="Only naked-eye visible passes (sunlit satellite, dark sky)"),
+    visible_only: bool = Query(False, description="Only naked-eye visible passes (sunlit satellite within 3,000 km, dark sky)"),
 ):
     return service.predict_passes(db, user, observer_id, start, hours, min_elevation, norad_id, visible_only)

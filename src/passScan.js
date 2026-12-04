@@ -1,7 +1,7 @@
 // Pass prediction in the browser, for "All satellites" (thousands of satellites at once, which the free hosted API
 // can't do in time). A port of backend/app/services/orbit.py with the same rules: a 60 s scan, rise and set bisected
 // to 1 s, the peak at the highest 10 s sample, and "visible" when at one 10 s sample the satellite is high enough,
-// in sunlight, and the observer's sky is dark. passScan.test.js checks it against the backend's numbers.
+// in sunlight, within MAX_VISIBLE_KM, and the observer's sky is dark. passScan.test.js checks it against the backend's numbers.
 // Times are milliseconds since 1970, angles degrees, positions km in the Earth-fixed frame.
 import { sgp4 } from 'satellite.js'
 
@@ -13,6 +13,7 @@ const AU_KM = 149_597_870.7
 const STEP_MS = 60_000
 const PEAK_STEP_MS = 10_000
 const SUN_LIMIT_DEG = -6 // civil twilight: the sky is dark enough below this
+const MAX_VISIBLE_KM = 3000 // further away, too faint to see however sunlit (as in orbit.py)
 // The dark stretches of the window are widened by this, so a pass that starts or ends in twilight is found whole.
 const MARGIN_MS = 30 * 60_000
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
@@ -68,7 +69,7 @@ export function makeObserver(latDeg, lonDeg, heightKm) {
   }
 }
 
-// Azimuth and elevation of an Earth-fixed point (a satellite, the Sun) seen from the observer.
+// Azimuth, elevation and distance (km) of an Earth-fixed point (a satellite, the Sun) seen from the observer.
 export function lookAngles(o, p) {
   const rx = p.x - o.x
   const ry = p.y - o.y
@@ -76,9 +77,10 @@ export function lookAngles(o, p) {
   const south = o.sinLa * o.cosLo * rx + o.sinLa * o.sinLo * ry - o.cosLa * rz
   const east = -o.sinLo * rx + o.cosLo * ry
   const up = o.cosLa * o.cosLo * rx + o.cosLa * o.sinLo * ry + o.sinLa * rz
-  const el = Math.asin(up / Math.hypot(rx, ry, rz)) / RAD
+  const range = Math.hypot(rx, ry, rz)
+  const el = Math.asin(up / range) / RAD
   const az = ((Math.atan2(-east, south) + Math.PI) / RAD) % 360
-  return { az, el }
+  return { az, el, range }
 }
 
 // Cylindrical shadow model: in shadow only behind Earth and within Earth's radius of the Earth–Sun line.
@@ -145,9 +147,9 @@ export function findPasses(satrec, observer, startMs, endMs, minEl, { darkOnly =
     for (let t = rise; t <= set; t += PEAK_STEP_MS) {
       const p = satelliteAt(satrec, t)
       if (!p) continue
-      const el = lookAngles(observer, p).el
+      const { el, range } = lookAngles(observer, p)
       if (el > peakEl) [peak, peakEl] = [t, el]
-      if (!visible && el >= minEl) {
+      if (!visible && el >= minEl && range <= MAX_VISIBLE_KM) {
         const sun = sunEcf(t)
         visible = isSunlit(p, sun) && lookAngles(observer, sun).el < SUN_LIMIT_DEG
       }

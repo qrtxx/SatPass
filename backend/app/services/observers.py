@@ -2,6 +2,7 @@
 
 Every observer belongs to a user. Users reach only their own; admins reach all (see get_observer)."""
 
+import math
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -131,6 +132,7 @@ def predict_passes(
 
     passes, warnings = [], []
     look_at = orbit.observer_look(obs.latitude, obs.longitude, obs.elevation_m / 1000)  # for the Sun and visibility
+    here = orbit.observer_ecef(obs.latitude, obs.longitude, obs.elevation_m / 1000)
     for sat in satellites:
         age = orbit_age_days(sat, start)
         if age > MAX_ORBIT_AGE_DAYS:
@@ -149,11 +151,11 @@ def predict_passes(
             angles = look(ts)
             return angles[1] if angles else -90.0
 
-        def sample(ts: float, rec=rec, look=look) -> tuple[float, bool, float]:
+        def sample(ts: float, rec=rec, look=look) -> tuple[float, bool, float, float]:
             sat_pos, sun = orbit.ecef_position(rec, ts), orbit.sun_ecef(ts)
             if sat_pos is None:
-                return -90.0, False, 90.0
-            return look_at(sat_pos)[1], orbit.is_sunlit(sat_pos, sun), look_at(sun)[1]
+                return -90.0, False, 90.0, math.inf
+            return look_at(sat_pos)[1], orbit.is_sunlit(sat_pos, sun), look_at(sun)[1], math.dist(sat_pos, here)
 
         for p in orbit.find_passes(elevation_at, start.timestamp(), end.timestamp(), min_el):
             visible = orbit.pass_is_visible(p["rise"], p["set"], min_el, sample)

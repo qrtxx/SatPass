@@ -95,9 +95,11 @@ def test_is_sunlit_cylinder():
     assert orbit.is_sunlit((-7000, 0, 6500), sun)  # behind Earth, but outside its shadow cylinder
 
 
-def test_visible_needs_all_three_at_the_same_moment():
-    assert orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, -10))
-    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, 5))  # daylight
-    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, False, -10))  # in Earth's shadow
-    low_then_dark = lambda t: (5, True, -10) if t < 300 else (40, False, -10)  # noqa: E731
+def test_visible_needs_all_four_at_the_same_moment():
+    assert orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, -10, 800))
+    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, 5, 800))  # daylight
+    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, False, -10, 800))  # in Earth's shadow
+    assert not orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, -10, 130_000))  # MMS 1: too far to see
+    assert orbit.pass_is_visible(0, 600, 10, lambda t: (40, True, -10, 3000))  # the limit itself still counts
+    low_then_dark = lambda t: (5, True, -10, 800) if t < 300 else (40, False, -10, 800)  # noqa: E731
     assert not orbit.pass_is_visible(0, 600, 10, low_then_dark)  # sunlit only while too low

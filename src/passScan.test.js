@@ -16,7 +16,7 @@ const FREGAT = [
   { rise: 1793877583593.75, set: 1793879096718.75, peak: 1793878313593.75, peakEl: 19.12, visible: false, riseAz: 167.6 },
   { rise: 1793884595156.25, set: 1793886482343.75, peak: 1793885505156.25, peakEl: 59.57, visible: true, riseAz: 211.3 },
   { rise: 1793891867343.75, set: 1793893809843.75, peak: 1793892857343.75, peakEl: 74.07, visible: true, riseAz: 247.4 },
-  { rise: 1793899288593.75, set: 1793901157031.25, peak: 1793900298593.75, peakEl: 58.03, visible: true, riseAz: 277.5 },
+  { rise: 1793899288593.75, set: 1793901157031.25, peak: 1793900298593.75, peakEl: 58.03, visible: false, riseAz: 277.5 }, // sunlit in a dark sky only while over 3,000 km away
   { rise: 1793906722968.75, set: 1793908480781.25, peak: 1793907722968.75, peakEl: 75.93, visible: false, riseAz: 297.2 },
   { rise: 1793914112343.75, set: 1793915674218.75, peak: 1793915012343.75, peakEl: 49.01, visible: false, riseAz: 304.3 },
   { rise: 1793921580468.75, set: 1793922596718.75, peak: 1793922130468.75, peakEl: 10.07, visible: false, riseAz: 295.0 },
@@ -47,6 +47,13 @@ test('darkOnly keeps only the visible passes, with the same times', () => {
     findPasses(satrec(49271), ALMATY, T0, T0 + DAY, 10, { darkOnly: true }),
     FREGAT.filter((p) => p.visible),
   )
+})
+
+test('a satellite as far as GPS (20,000 km up) is never visible, sunlit in a dark sky or not', () => {
+  const gps = json2satrec({ ...sample.find((s) => s.NORAD_CAT_ID === 25544), MEAN_MOTION: 2.005, ECCENTRICITY: 0.001, INCLINATION: 55 })
+  const passes = findPasses(gps, ALMATY, T0, T0 + 2 * DAY, 10)
+  assert.ok(passes.length > 0)
+  assert.ok(passes.every((p) => !p.visible))
 })
 
 test('a window with no dark sky has no visible passes', () => {

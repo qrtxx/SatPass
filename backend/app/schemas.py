@@ -168,7 +168,7 @@ class SatellitePass(BaseModel):
     peak: PeakPoint
     set: PassPoint
     duration_seconds: int
-    visible: bool = Field(description="Naked-eye visible: sunlit satellite, dark sky, above the minimum height at the same moment")
+    visible: bool = Field(description="Naked-eye visible: sunlit satellite within 3,000 km, dark sky, above the minimum height at the same moment")
 
 
 class PassReport(BaseModel):
