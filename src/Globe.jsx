@@ -7,7 +7,7 @@ import { behindGlobe, cameraAltitude, nearestIndex, refitAltitude } from './glob
 import { azElOf, localFrame, lookDirection, placeDots, toCartesian } from './globeView.js'
 import { formatLat, formatLon, orbitClass } from './orbit.js'
 import { compass } from './passScan.js'
-import { dateInputValue, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
+import { dateInputValue, earthTurn, hoursOf, orbitRing, positionAt, subsolarPoint, sunTimeFrom, terminator, toSatrec } from './propagate.js'
 import { countRows, filterRows, ORBITS, orbitKey } from './satelliteFilter.js'
 import SatelliteFilter from './SatelliteFilter.jsx'
 import { useAppState } from './useAppState.js'
@@ -492,7 +492,7 @@ function GlobeView() {
   // Smooth motion. React redraws the satellites once a second (the small dots every 2 s); in between, every frame
   // moves the named markers to where their satellites are now, the small dots along their way to their next
   // positions, and the camera along with a followed satellite.
-  const live = useRef({ following: false, opened: null, particlesData: NO_PARTICLES })
+  const live = useRef({ following: false, opened: null, particlesData: NO_PARTICLES, paths: [], ringTime: Date.now() })
   useEffect(() => {
     let raf = 0
     const step = () => {
@@ -505,7 +505,11 @@ function GlobeView() {
         const pos = obj && positionAt(d.satrec, time)
         if (pos) Object.assign(obj.position, globe.getCoords(pos.lat, pos.lng, altitudeOf(pos)))
       }
-      const { following: follow, opened: rec, particlesData: sets } = live.current
+      const { following: follow, opened: rec, particlesData: sets, paths: lines, ringTime: drawnAt } = live.current
+      // The orbit rings are drawn once a minute with the Earth as it was then; turned with it since, so the
+      // satellites stay on them. (The Earth's axis is the globe's y axis.)
+      const turn = -earthTurn(new Date(drawnAt), time)
+      for (const line of lines) if (line.ring && line.__threeObjPath) line.__threeObjPath.rotation.y = turn
       if (follow) followTo(satPoint(rec, time))
       for (const set of sets) {
         const attr = set.__threeObjParticles?.geometry.attributes.position // likewise for each set of dots
@@ -594,7 +598,7 @@ function GlobeView() {
   const rings = useMemo(
     () =>
       shown
-        .map((r) => ({ points: orbitRing(r.satrec, new Date(ringTime)), color: `${ORBIT_COLORS[orbitKey(r.sat)]}99` })) // 60%
+        .map((r) => ({ ring: true, points: orbitRing(r.satrec, new Date(ringTime)), color: `${ORBIT_COLORS[orbitKey(r.sat)]}99` })) // 60%
         .filter((ring) => ring.points.length > 1),
     [shownKey, ringTime], // eslint-disable-line react-hooks/exhaustive-deps
   )
@@ -666,7 +670,7 @@ function GlobeView() {
     return sets
   }, [all.particles])
   useEffect(() => {
-    live.current = { following, opened, particlesData } // for the frame loop above
+    live.current = { following, opened, particlesData, paths, ringTime } // for the frame loop above
   })
 
   // The all-satellites dots are a few pixels wide, so the one nearest the cursor within 16 px (24 px on touch
@@ -778,6 +782,7 @@ function GlobeView() {
             pathPointLat="lat"
             pathPointLng="lng"
             pathPointAlt={altitudeOf}
+            pathResolution={360} // no filling-in: it goes straight in latitude and longitude, which wobbles; our lines are dense enough
             pathColor="color"
             pathStroke={1.2}
             pathTransitionDuration={0}

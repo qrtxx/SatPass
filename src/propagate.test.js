@@ -25,10 +25,29 @@ test('ISS position matches the backend SGP4', () => {
 
 test('orbit ring is a closed loop at ISS altitude reaching its inclination', () => {
   const ring = orbitRing(toSatrec(iss), T0)
-  assert.equal(ring.length, 181)
-  near(ring[0].lat, ring[180].lat, 0.5)
+  const end = ring.at(-1)
+  near(ring[0].lat, end.lat, 1e-6) // closed: SGP4's drift over the revolution is spread along the ring
+  near(ring[0].lng, end.lng, 1e-6)
+  const start = positionAt(toSatrec(iss), T0)
+  near(ring[0].lat, start.lat, 1e-6) // and it starts exactly at the satellite
+  near(ring[0].lng, start.lng, 1e-6)
   assert.ok(ring.every((p) => p.altKm > 370 && p.altKm < 460))
   near(Math.max(...ring.map((p) => Math.abs(p.lat))), 51.6, 0.5)
+})
+
+test('orbit ring points are at most half a degree apart, on an elliptical orbit too', () => {
+  const molniya = { ...iss, MEAN_MOTION: 2.006, ECCENTRICITY: 0.72, INCLINATION: 63.4, ARG_OF_PERICENTER: 270, BSTAR: 0 }
+  for (const sat of [iss, molniya]) {
+    const ring = orbitRing(toSatrec(sat), T0)
+    const unit = ({ lat, lng }) => [Math.cos(rad(lat)) * Math.cos(rad(lng)), Math.cos(rad(lat)) * Math.sin(rad(lng)), Math.sin(rad(lat))]
+    const widest = Math.max(
+      ...ring.slice(1).map((p, i) => {
+        const [u, v] = [unit(ring[i]), unit(p)]
+        return Math.acos(Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])) / rad(1)
+      }),
+    )
+    assert.ok(widest <= 0.51, `${sat.OBJECT_NAME}: ${widest}° between points`)
+  }
 })
 
 test('positionAt returns null when SGP4 cannot propagate', () => {

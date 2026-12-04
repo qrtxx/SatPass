@@ -3,6 +3,7 @@
 import { degreesLat, degreesLong, eciToGeodetic, gstime, jday, json2satrec, propagate, sunPos } from 'satellite.js'
 
 const DEG = 180 / Math.PI
+const EARTH_KM = 6371 // the globe's sphere
 const wrap = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180 // into -180…180
 
 // A satellite as the API returns it (OMM fields) → satellite.js's SGP4 record.
@@ -19,18 +20,63 @@ function geodetic(satrec, date, gmst) {
 // Where the satellite is at `date`: { lat, lng, altKm }, or null when SGP4 fails.
 export const positionAt = (satrec, date) => geodetic(satrec, date, gstime(date))
 
-// One orbit as a closed ring, steps+1 points. Every point uses the Earth's rotation at `date`, which draws the
-// orbit itself; using each point's own time would draw the ground track, a spiral that doesn't close.
-export function orbitRing(satrec, date, steps = 180) {
+// One orbit as a closed ring, starting at the satellite. Every point uses the Earth's rotation at `date`, which draws
+// the orbit itself; using each point's own time would draw the ground track, a spiral that doesn't close. (The globe
+// turns the ring with the Earth after that.) Points are at most half a degree apart as seen from the Earth's centre,
+// so the straight lines between them look like a curve close up: equal time steps, with more of them where the
+// satellite sweeps faster (near the Earth on an elliptical orbit).
+export function orbitRing(satrec, date, steps = 720) {
   const periodMs = ((2 * Math.PI) / satrec.no) * 60_000 // satrec.no: mean motion in rad/min
   const gmst = gstime(date)
+  const at = (ms) => geodetic(satrec, new Date(date.getTime() + ms), gmst)
   const ring = []
+  let prev = null // [ms, point]
   for (let i = 0; i <= steps; i++) {
-    const p = geodetic(satrec, new Date(date.getTime() + (i * periodMs) / steps), gmst)
-    if (p) ring.push(p)
+    const ms = (i * periodMs) / steps
+    const p = at(ms)
+    if (!p) continue
+    if (prev) {
+      const extra = Math.ceil(angleDeg(prev[1], p) / MAX_STEP_DEG) - 1
+      for (let k = 1; k <= extra; k++) {
+        const q = at(prev[0] + ((ms - prev[0]) * k) / (extra + 1))
+        if (q) ring.push(q)
+      }
+    }
+    ring.push(p)
+    prev = [ms, p]
   }
-  return ring
+  return closeRing(ring)
 }
+const MAX_STEP_DEG = 0.5
+
+const unit = ({ lat, lng }) => [Math.cos(lat / DEG) * Math.cos(lng / DEG), Math.cos(lat / DEG) * Math.sin(lng / DEG), Math.sin(lat / DEG)]
+function angleDeg(a, b) {
+  const [u, v] = [unit(a), unit(b)]
+  return Math.acos(Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])) * DEG
+}
+
+// SGP4's orbit shifts a little every revolution (the Earth's bulge turns it, drag lowers it), so one revolution ends
+// a few km from where it began. The gap is spread along the ring, growing from nothing at the start (the satellite)
+// to all of it at the end, so the ring closes and stays exact where the satellite is.
+function closeRing(ring) {
+  const n = ring.length - 1
+  if (n < 2) return ring
+  const xyz = ({ lat, lng, altKm }) => {
+    const [la, lo, r] = [lat / DEG, lng / DEG, EARTH_KM + altKm]
+    return [r * Math.cos(la) * Math.cos(lo), r * Math.cos(la) * Math.sin(lo), r * Math.sin(la)]
+  }
+  const first = xyz(ring[0])
+  const last = xyz(ring[n])
+  return ring.map((p, i) => {
+    const f = i / n
+    const [x, y, z] = xyz(p).map((v, k) => v - (last[k] - first[k]) * f)
+    const r = Math.hypot(x, y, z)
+    return { lat: Math.asin(z / r) * DEG, lng: Math.atan2(y, x) * DEG, altKm: r - EARTH_KM }
+  })
+}
+
+// How far the Earth has turned from one time to another, in radians (to keep a ring drawn at `from` on its orbit).
+export const earthTurn = (from, to) => gstime(to) - gstime(from)
 
 // The point on Earth with the Sun straight overhead.
 export function subsolarPoint(date) {
@@ -39,7 +85,7 @@ export function subsolarPoint(date) {
 }
 
 // The day/night line: the circle of points 90° from the subsolar point, steps+1 points (closed).
-export function terminator(date, steps = 180) {
+export function terminator(date, steps = 720) {
   const sun = subsolarPoint(date)
   const lat0 = sun.lat / DEG
   const line = []
