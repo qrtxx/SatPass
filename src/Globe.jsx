@@ -255,9 +255,21 @@ function GlobeView() {
     })
     // The marker sits over the canvas, so a wheel turned over it would never reach the camera controls (and
     // zooming stopped dead whenever the pointer was on a satellite, as it is right after one is centred).
+    // Over a satellite, a notch goes a fifth of the way to it: the usual fifth of the height above the Earth
+    // flew straight past a far one (MMS 1: 770 units off, notches of 450).
     el.addEventListener('wheel', (e) => {
       e.preventDefault()
-      globeRef.current?.renderer().domElement.dispatchEvent(new WheelEvent('wheel', e))
+      const globe = globeRef.current
+      if (!globe) return
+      const controls = globe.controls()
+      const camera = globe.camera()
+      const obj = d.__threeObjHtml
+      if (obj && controls.zoomToCursor) {
+        const toTarget = camera.position.distanceTo(controls.target)
+        const toSat = camera.position.distanceTo(obj.getWorldPosition(new THREE.Vector3()))
+        controls.zoomSpeed = zoomSpeedFor(toTarget, Math.max(toTarget - toSat, 0))
+      }
+      globe.renderer().domElement.dispatchEvent(new WheelEvent('wheel', e))
     }, { passive: false })
     return el
   }, [])
