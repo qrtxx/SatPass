@@ -224,7 +224,13 @@ label > select {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  max-width: 160px;
+  max-width: 160px; /* phones: the navbar is tight */
+  text-overflow: ellipsis; /* a long name ends in "…"; the full one is in the tooltip and the open list */
+}
+@media (min-width: 1000px) {
+  .location select {
+    max-width: 240px;
+  }
 }
 .avatar {
   display: inline-grid;

@@ -65,7 +65,10 @@ export default function Layout() {
             {theme === 'dark' ? '☾' : '☀'}
           </button>
           {user && (
-            <label className="location" title="Your location: predictions and the globe use it">
+            <label
+              className="location"
+              title={`${app.observer ? `${app.observer.name}: ` : ''}your location for predictions and the globe`}
+            >
               <span className="sr-only">Location</span>
               <span aria-hidden="true">⌖</span>
               <select value={app.observerId ?? ''} onChange={(e) => app.setObserverId(Number(e.target.value))}>
