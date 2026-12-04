@@ -593,9 +593,14 @@ td.check {
 .place-results li {
   padding: 6px 8px;
   border-radius: 6px;
+  cursor: pointer;
 }
-.place-results li:hover {
+.place-results li:hover,
+.place-results li.active {
   background: var(--accent-soft);
+}
+.place-name {
+  color: var(--accent);
 }
 .small {
   font-size: 0.8rem;
